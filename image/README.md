@@ -37,13 +37,13 @@ make test        # every image
 make test-1.36   # one image
 ```
 
-Each test first checks the image against [the contract](../docs/contract.md) with
-[`../runtime/check-image`](../runtime/check-image), as any toolbox image can be. It then starts the
-image as the VKS Terminal page starts it: user 1000 without privileges, a
-read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
+A test has two halves. The first is the contract's: [`../runtime/check-image`](../runtime/check-image)
+checks the image against [the toolbox contract](../docs/contract.md), as it checks any toolbox
+image, whoever built it. The second is this image's own: [`tests/run`](tests/run) checks what the
+image holds. It starts the image as the VKS Terminal page starts it: user 1000 without privileges,
+a read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
 network, and the settings in [`tests/settings`](tests/settings) (neutral values and two test
-CAs). Once the image says `vks-terminal: ready`, its log must start with the
-[toolbox contract](../docs/contract.md) that its label `vks-terminal.contract` names, and
+CAs). Once the image says `vks-terminal: ready`,
 [goss](https://github.com/goss-org/goss) checks it from inside:
 
 | Tests | Check |
@@ -54,7 +54,7 @@ CAs). Once the image says `vks-terminal: ready`, its log must start with the
 | [`tests/scanners.yaml`](tests/scanners.yaml) | The dpkg records scanners read |
 | [`tests/git.yaml`](tests/git.yaml) | git clones, commits and pushes, its credential cache stays in memory, and ssh's agent and keys work |
 | [`tests/shell.yaml`](tests/shell.yaml) | What a user's shell needs and shows: the login shell's first lines, `toolbox info`, bash completion, and the commands the page's shell command uses |
-| [`tests/start.yaml`](tests/start.yaml) | What `toolbox start` leaves: the CA bundle, kubectl's context, the environment, and that the image is for its tag's Kubernetes version |
+| [`tests/start.yaml`](tests/start.yaml) | The pod's first process and user, and that the image is for its tag's Kubernetes version |
 
 The image then starts twice more, without its writable volumes and with settings whose cluster CA
 is not a certificate ([`tests/bad-settings`](tests/bad-settings)), and must say `vks-terminal:
