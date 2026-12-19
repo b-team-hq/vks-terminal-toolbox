@@ -286,8 +286,20 @@ jobs:
               echo "::warning::$2 is published already, as $digest, and attested: left as it is"
             else
               # Only a tag the registry says it does not have is pushed: any other answer stops here.
-              grep -qi 'manifest unknown' "$RUNNER_TEMP/inspect" ||
-                fail "could not tell whether $2 is published: $(tr '\n' ' ' < "$RUNNER_TEMP/inspect")"
+              # "manifest unknown" says so of a package's tag. Of a package that does not exist yet
+              # (an image's first release) the registry may say "name unknown", or refuse to say
+              # ("denied"): then GitHub's API is asked for the package, and with none there is no
+              # tag. A package this job may not see answers like one that does not exist, and the
+              # push to it is refused.
+              if ! grep -qi 'manifest unknown' "$RUNNER_TEMP/inspect"; then
+                package=${2#ghcr.io/*/} package=${package%:*}
+                : > "$RUNNER_TEMP/package"
+                grep -qiE 'name unknown|denied|unauthorized' "$RUNNER_TEMP/inspect" &&
+                  ! gh api "orgs/$GITHUB_REPOSITORY_OWNER/packages/container/${package//\//%2F}" > "$RUNNER_TEMP/package" 2>&1 &&
+                  grep -q 'HTTP 404' "$RUNNER_TEMP/package" ||
+                  fail "could not tell whether $2 is published: $(tr '\n' ' ' < "$RUNNER_TEMP/inspect") $(tail -n 1 "$RUNNER_TEMP/package")"
+                echo "::notice::the registry has no package $package yet: this run's push makes it. Make it public in its settings"
+              fi
               podman image exists "$1" || fail "no image $1 was saved for $2"
               podman push --digestfile "$RUNNER_TEMP/digest" "$1" "docker://$2"
               digest=$(cat "$RUNNER_TEMP/digest")
