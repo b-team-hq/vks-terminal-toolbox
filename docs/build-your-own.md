@@ -200,9 +200,15 @@ echo "registry.example.com/tools/my-toolbox@$(cat digest)"
 | [VKS Terminal for vCenter](https://github.com/b-team-hq/vks-terminal-vcenter#readme) | Install or upgrade with `--toolbox-image registry.example.com/tools/my-toolbox@sha256:...` |
 | [VKS Terminal](https://github.com/b-team-hq/vks-terminal-vcfa#readme) (VCF Automation), after 0.13.1 | Install the portal plugin with `plugin --toolbox-image registry.example.com/tools/my-toolbox@sha256:...`, and pass it on every later install of the plugin: one without it goes back to that release's default images. The one image serves the clusters of every Kubernetes minor version, and `--registry` does not move it. Up to 0.13.1 the page runs only the default images of its release |
 
-A toolbox that a user already has keeps running the image it was made with, and gets none of the
-user's tokens until the user recreates it, which deletes the files in it. Tell your users before
-you change the image, as before an upgrade.
+Changing the image costs your users the toolboxes they have, with the files in them, so tell them
+first, as before an upgrade:
+
+- **VKS Terminal for vCenter** ends every user's toolbox as the installer finishes: the change
+  restarts its server, which then deletes every toolbox pod. Users sign in again and get a toolbox
+  of the new image.
+- **VKS Terminal** (VCF Automation) keeps a toolbox a user already has, running the image it was
+  made with. It gets none of the user's session until the user recreates it, which deletes the
+  files in it.
 
 VKS Terminal after 0.13.1 and VKS Terminal for vCenter after 0.6.0 read the contract number your
 image prints when a pod starts, and give no session to an image whose contract they do not know: the
