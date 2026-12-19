@@ -219,12 +219,15 @@ ARG AUTH_IMAGE
 ARG VERSION
 # vks-terminal.catalog: the VKS add-on repository the CLI versions follow (see clis/all/aqua.yaml).
 # vks-terminal.auth: the vks-terminal-auth image the binary came from.
+# vks-terminal.contract: the toolbox contract the image keeps (../docs/contract.md), the number
+# toolbox start prints first (toolbox/main.go); tests/run checks that the two agree.
 LABEL org.opencontainers.image.title="VKS toolbox for Kubernetes ${KUBERNETES}" \
       org.opencontainers.image.description="kubectl, helm, k9s and VKS add-on CLIs for Kubernetes ${KUBERNETES} clusters, on chiselled Ubuntu 24.04" \
       org.opencontainers.image.version="${VERSION}" \
       vks-terminal.kubernetes="${KUBERNETES}" \
       vks-terminal.catalog="vks-addons 3.7.0-20260723" \
-      vks-terminal.auth="${AUTH_IMAGE}"
+      vks-terminal.auth="${AUTH_IMAGE}" \
+      vks-terminal.contract="1"
 # DATASTORE_TYPE: calicoctl reads Calico's state through the Kubernetes API, as in VKS clusters.
 # EDITOR, PAGER: for kubectl edit and the like; vi is vim-tiny, and less shows colours with -R.
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \

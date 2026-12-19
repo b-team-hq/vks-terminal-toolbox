@@ -26,6 +26,11 @@ import (
 // version is VKS Terminal's, set at build time (-ldflags "-X main.version=...").
 var version = "dev"
 
+// contract is the number of the toolbox contract this toolbox keeps: what VKS Terminal runs and
+// reads in a toolbox pod (docs/contract.md, which says when the number changes). toolbox start
+// prints it first, and the image carries it as its label vks-terminal.contract.
+const contract = 1
+
 const usage = `usage: toolbox info [-o yaml|json]
        toolbox info --brief
 

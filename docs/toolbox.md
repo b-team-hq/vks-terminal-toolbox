@@ -263,5 +263,12 @@ define.
 
 The image runs as user `toolbox` (1000), from `/home/toolbox`. The `Containerfile` labels each
 image with its VKS Terminal version (`org.opencontainers.image.version`), its Kubernetes version
-(`vks-terminal.kubernetes`), the add-on repository its CLI versions follow (`vks-terminal.catalog`)
-and the vks-terminal-auth image its binary came from (`vks-terminal.auth`).
+(`vks-terminal.kubernetes`), the add-on repository its CLI versions follow (`vks-terminal.catalog`),
+the vks-terminal-auth image its binary came from (`vks-terminal.auth`) and the toolbox contract it
+keeps (`vks-terminal.contract`).
+
+## The contract
+
+What makes an image a toolbox is not its tools: it is the few programs, paths and lines that VKS
+Terminal runs and reads in a pod. [contract.md](contract.md) lists them, with a number that
+`toolbox start` prints first.

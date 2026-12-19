@@ -38,8 +38,9 @@ make test-1.36   # one image
 Each test starts the image as the VKS Terminal page starts it: user 1000 without privileges, a
 read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
 network, and the settings in [`tests/settings`](tests/settings) (neutral values and two test
-CAs). Once the image says `vks-terminal: ready`, [goss](https://github.com/goss-org/goss) checks it
-from inside:
+CAs). Once the image says `vks-terminal: ready`, its log must start with the
+[toolbox contract](../docs/contract.md) that its label `vks-terminal.contract` names, and
+[goss](https://github.com/goss-org/goss) checks it from inside:
 
 | Tests | Check |
 | --- | --- |

@@ -6,7 +6,8 @@ pods run, and the programs in them that the VKS Terminal page talks to.
 
 A toolbox image holds kubectl, helm, k9s and the CLIs for VKS's add-ons on a chiselled Ubuntu 24.04,
 one image per Kubernetes minor version. [docs/toolbox.md](docs/toolbox.md) says what is in an image,
-and why.
+and why. [docs/contract.md](docs/contract.md) is the toolbox contract: what VKS Terminal runs and
+reads in a toolbox pod, whatever else the image holds.
 
 ## The parts
 
