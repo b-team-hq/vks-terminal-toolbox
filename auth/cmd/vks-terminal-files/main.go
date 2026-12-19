@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/upload"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/upload"
 )
 
 // version is set at build time (-ldflags "-X main.version=...").

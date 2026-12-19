@@ -11,7 +11,7 @@ package main
 import (
 	"os"
 
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/dtach"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/dtach"
 )
 
 // version is set at build time (-ldflags "-X main.version=...").

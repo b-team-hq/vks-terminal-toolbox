@@ -22,9 +22,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/dtach"
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/kubectl"
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/safefile"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/dtach"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/kubectl"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/safefile"
 )
 
 // Dir is the state directory.

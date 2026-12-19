@@ -104,7 +104,7 @@ version, where to find more, and when the toolbox ends by itself, if it does.
 `toolbox` is a Go program with no dependencies (`image/toolbox/`). `toolbox info` reads the pod's
 settings and the versions the image build recorded, and asks kubectl for its contexts
 (`kubectl config view`). `toolbox start` is the image's command, the pod's first process
-([how a pod starts](architecture.md)); it refuses to run as any other process, so it is not for a
+([how a pod starts](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md)); it refuses to run as any other process, so it is not for a
 shell.
 
 ## vks-terminal-kubeconfig

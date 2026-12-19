@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/kubectl"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/kubectl"
 )
 
 // TestForgetWaitsForSave: Forget and SaveCredential take turns on the lock, which another process

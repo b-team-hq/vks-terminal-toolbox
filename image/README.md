@@ -2,11 +2,10 @@
 
 The container images toolbox pods run: one per Kubernetes minor version, with every CLI built in,
 so nothing is downloaded or installed when a pod starts. Each is tagged with its Kubernetes minor
-version and VKS Terminal's version ([../VERSION](../VERSION)), such as `vks-terminal:1.36-0.7.0`,
-and the portal plugin of the same version asks for it. [../docs/toolbox.md](../docs/toolbox.md)
-says what an image holds.
+version and the toolbox's version ([../VERSION](../VERSION)), such as `vks-terminal:1.36-0.14.0`.
+[../docs/toolbox.md](../docs/toolbox.md) says what an image holds.
 
-A [VKS Terminal release](../README.md#release-a-version) builds, tests and publishes them. Build
+A [release](../README.md#releases) builds, tests and publishes them. Build
 them yourself to change them.
 
 ## Before you start
@@ -132,7 +131,7 @@ of `clis/all/aqua.yaml`, [which versions](../docs/toolbox.md#which-versions), an
 | [`Containerfile`](Containerfile) | The image, stage by stage |
 | [`licenses/`](licenses/) | Each CLI's licence and notice files, and [`update`](licenses/update), which takes them from each CLI's project at the version the sets name (`update --check` compares only) |
 | [`Makefile`](Makefile) | Builds vks-terminal-auth, then the images; tests the images |
-| [`os/dpkg-status`](os/dpkg-status) | Writes the dpkg records scanners read ([scanning](../docs/security.md#scanning-the-image)) |
+| [`os/dpkg-status`](os/dpkg-status) | Writes the dpkg records scanners read ([scanning](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/security.md#scanning-the-image)) |
 | [`os/slices/`](os/slices/) | The Chisel slices for bash-completion and dtach |
 | [`overlay/`](overlay/) | Files the image carries as they are: the login shell's setup, and `THIRD-PARTY`, which says where every part's licence is |
 | [`tests/`](tests/) | The goss tests, the pod's settings for them, `run`, which tests one image, and `check-clis`, which checks the sets against `clis.yaml`, `licenses/update` and [the guide](../docs/toolbox.md) without building (with its tests, `check_clis_test.py`) |
