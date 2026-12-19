@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       auth: ${{ steps.parts.outputs.auth }}
+      runtime: ${{ steps.parts.outputs.runtime }}
       image: ${{ steps.parts.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +56,8 @@ jobs:
           }
           # VERSION, VKS Terminal's, is every part's.
           part auth 'auth/|VERSION$|LICENSE$|NOTICE$'
-          part image 'image/|auth/|VERSION$|LICENSE$|NOTICE$'
+          part runtime 'runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
+          part image 'image/|runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
 
   # Before any build, and on every change: docs/toolbox.md is no part's, and a failure in "Changed
   # parts" would skip every other job.
@@ -94,6 +96,39 @@ jobs:
         run: |
           { echo '### vks-terminal-auth'; echo '```'; cat auth/dist/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  # The runtime: the programs of a toolbox pod, in an image to copy from.
+  runtime:
+    name: runtime
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tests' scripts
+        run: shellcheck runtime/tests/run runtime/tests/idle
+      # JOBS: the Go programs build side by side, on the runner's four CPUs.
+      - name: Build vks-terminal-auth, then the runtime with it
+        run: make -C runtime JOBS=4
+      - name: Test the runtime
+        run: make -C runtime test
+      # toolbox start, the pods' command, as the runtime has it: how it ends an unused toolbox.
+      - name: Test how toolbox start ends an unused toolbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q dtach
+          image=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal-runtime:' | sort -V | tail -n 1)
+          container=$(podman create "$image" /usr/local/bin/toolbox)
+          podman cp "$container:/usr/local/bin/toolbox" "$RUNNER_TEMP/toolbox"
+          podman rm "$container" >/dev/null
+          sudo runtime/tests/idle "$RUNNER_TEMP/toolbox"
+      - name: Summary
+        run: |
+          { echo "### vks-terminal-runtime"; echo '```'
+            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '/vks-terminal-runtime:'
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   image:
     name: image
     needs: changes
@@ -118,21 +153,11 @@ jobs:
       - name: Check the CLIs' licence files against their projects
         run: image/licenses/update --check
       # JOBS: the stages that do not need each other build side by side, on the runner's four CPUs.
-      - name: Build vks-terminal-auth, then the images with it
+      - name: Build vks-terminal-auth and the runtime, then the images with them
         run: make -C image JOBS=4
       # -k: an image that fails its tests does not keep the others from theirs.
       - name: Test the images
         run: make -k -C image test
-      # toolbox start, the pods' command, as an image has it: how it ends an unused toolbox.
-      - name: Test how toolbox start ends an unused toolbox
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q dtach
-          shellcheck image/tests/idle
-          image=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal:' | sort -V | tail -n 1)
-          container=$(podman create "$image")
-          podman cp "$container:/usr/local/bin/toolbox" "$RUNNER_TEMP/toolbox"
-          podman rm "$container" >/dev/null
-          sudo image/tests/idle "$RUNNER_TEMP/toolbox"
       - name: Summary
         run: |
           { echo "### vks-terminal images"; echo '```'
@@ -141,7 +166,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [changes, clis, auth, image]
+    needs: [changes, clis, auth, runtime, image]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2

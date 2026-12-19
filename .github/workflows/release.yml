@@ -1,6 +1,6 @@
 # Releases the toolbox when a tag is pushed on a commit in main: v<version>, <version> being VERSION,
-# or v<version>-rc.<n> for a release candidate of it. The images, vks-terminal-auth and the GitHub
-# release carry the tag's name without the v (the release's name): 0.14.0, or 0.14.0-rc.1. A release
+# or v<version>-rc.<n> for a release candidate of it. The images, the runtime, vks-terminal-auth and
+# the GitHub release carry the tag's name without the v (the release's name): 0.14.0, or 0.14.0-rc.1. A release
 # candidate is built exactly as the release is, so the programs in it report <version>; only the
 # tags and the GitHub release, marked a pre-release, say it is a candidate.
 #
@@ -13,11 +13,13 @@
 #   check           read-only: the tag, VERSION and the Kubernetes minor versions. It runs in the
 #                   environment "release", so its reviewer approves the run before anything builds.
 #   auth            read-only: vks-terminal-auth checked and built; its image and archive saved
+#   runtime         read-only: vks-terminal-runtime:<version>, built with the image the auth job
+#                   saved, tested and saved
 #   image           read-only: vks-terminal:<minor>-<version>, one per Kubernetes minor version, each
-#                   built with vks-terminal-auth from this commit (its build is reproducible),
-#                   tested and saved
-#   publish-images  packages: write. Pushes vks-terminal-auth:<release> and the toolbox images
-#                   vks-terminal:<minor>-<release>, reads their digests and attests them. A tag the
+#                   built with the runtime the runtime job saved, tested and saved
+#   publish-images  packages: write. Pushes vks-terminal-auth:<release>, vks-terminal-runtime:<release>
+#                   and the toolbox images vks-terminal:<minor>-<release>, reads their digests and
+#                   attests them. A tag the
 #                   registry has already is never pushed again: its image stays, and its digest is
 #                   the one the release names, if this workflow attested it. If not, the run
 #                   stops: a release names no image without an attestation.
@@ -48,6 +50,8 @@ env:
   # Terminal's add-on and VKS Terminal for vCenter name it.
   REPOSITORY: ghcr.io/${{ github.repository_owner }}/vks-terminal/vks-terminal
   AUTH: ghcr.io/${{ github.repository_owner }}/vks-terminal/vks-terminal-auth
+  # The runtime, for those who build a toolbox image of their own on it.
+  RUNTIME: ghcr.io/${{ github.repository_owner }}/vks-terminal/vks-terminal-runtime
 
 jobs:
   environment:
@@ -140,9 +144,45 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  runtime:
+    name: vks-terminal-runtime
+    needs: [check, auth]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get vks-terminal-auth's image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vks-terminal-auth
+          path: ${{ runner.temp }}/auth
+      # With the image the auth job saved, which is the one the release publishes.
+      - name: Build the runtime
+        run: |
+          podman load -q -i "$RUNNER_TEMP/auth/image.tar"
+          make -C runtime REPOSITORY="$RUNTIME" AUTH_IMAGE="localhost/vks-terminal-auth:$VERSION"
+      - name: Test the runtime
+        run: make -C runtime test REPOSITORY="$RUNTIME"
+      - name: Save it
+        run: |
+          mkdir -p "$RUNNER_TEMP/runtime"
+          podman save --format oci-archive -o "$RUNNER_TEMP/runtime/image.tar" "$RUNTIME:$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vks-terminal-runtime
+          path: ${{ runner.temp }}/runtime/image.tar
+          if-no-files-found: error
+          retention-days: 1
+
   image:
     name: image (${{ matrix.kubernetes }})
-    needs: check
+    needs: [check, runtime]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -162,9 +202,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # vks-terminal-auth's build is reproducible, so this one is the binary the auth job publishes.
-      - name: Build vks-terminal-auth, then the image with it
-        run: make -C image REPOSITORY="$REPOSITORY" KUBERNETES="$KUBERNETES"
+      - name: Get the runtime's image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vks-terminal-runtime
+          path: ${{ runner.temp }}/runtime
+      # With the runtime the runtime job saved, which is the one the release publishes.
+      - name: Build the image
+        run: |
+          podman load -q -i "$RUNNER_TEMP/runtime/image.tar"
+          make -C image REPOSITORY="$REPOSITORY" KUBERNETES="$KUBERNETES" RUNTIME_IMAGE="$RUNTIME:$VERSION"
       - name: Test the image
         run: make -C image test REPOSITORY="$REPOSITORY" KUBERNETES="$KUBERNETES"
       - name: Save it
@@ -180,15 +227,16 @@ jobs:
 
   publish-images:
     name: Publish the images
-    needs: [check, auth, image]
+    needs: [check, auth, runtime, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      packages: write # vks-terminal-auth and the toolbox images
+      packages: write # vks-terminal-auth, the runtime and the toolbox images
       id-token: write # their provenance attestations
       attestations: write
     outputs:
       auth: ${{ steps.publish.outputs.auth }}
+      runtime: ${{ steps.publish.outputs.runtime }}
       digests: ${{ steps.publish.outputs.digests }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -204,6 +252,10 @@ jobs:
         with:
           name: vks-terminal-auth
           path: ${{ runner.temp }}/auth
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vks-terminal-runtime
+          path: ${{ runner.temp }}/runtime
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: image-*
@@ -246,6 +298,9 @@ jobs:
           podman load -q -i "$RUNNER_TEMP/auth/image.tar"
           publish "vks-terminal-auth:$VERSION" "$AUTH:$RELEASE"
           echo "auth=$AUTH@$digest" | tee -a "$GITHUB_OUTPUT"
+          podman load -q -i "$RUNNER_TEMP/runtime/image.tar"
+          publish "$RUNTIME:$VERSION" "$RUNTIME:$RELEASE"
+          echo "runtime=$RUNTIME@$digest" | tee -a "$GITHUB_OUTPUT"
           digests='{}'
           for k in $(jq -r '.[]' <<<"$KUBERNETES"); do
             podman load -q -i "$RUNNER_TEMP/images/$k.tar"
@@ -286,6 +341,7 @@ jobs:
       RELEASE: ${{ needs.check.outputs.release }}
       CANDIDATE: ${{ needs.check.outputs.candidate }}
       AUTH_IMAGE: ${{ needs.publish-images.outputs.auth }}
+      RUNTIME_IMAGE: ${{ needs.publish-images.outputs.runtime }}
       TOOLBOX_DIGESTS: ${{ needs.publish-images.outputs.digests }}
     steps:
       # No checkout: this job runs nothing from the repository.
@@ -325,7 +381,8 @@ jobs:
             echo "- **Toolbox images**, one per Kubernetes minor version:"
             jq -r --arg repo "$REPOSITORY" --arg release "$RELEASE" \
               'to_entries[] | "  - `\($repo):\(.key)-\($release)`: `\(.value)`"' <<<"$TOOLBOX_DIGESTS"
-            echo "- **vks-terminal-auth**, in every toolbox image: \`$AUTH_IMAGE\`, and its archive \`vks-terminal-auth_${VERSION}_linux_amd64.tar.gz\`."
+            echo "- **The runtime**, the programs that make an image a toolbox, in every toolbox image and for an image of your own: \`$RUNTIME_IMAGE\`."
+            echo "- **vks-terminal-auth**, in the runtime: \`$AUTH_IMAGE\`, and its archive \`vks-terminal-auth_${VERSION}_linux_amd64.tar.gz\`."
             echo "- **To use this toolbox:** [VKS Terminal](https://github.com/$GITHUB_REPOSITORY_OWNER/vks-terminal-vcfa) pins it with \`toolbox-images.json\` (below), which replaces the file of that name at its root. [VKS Terminal for vCenter](https://github.com/$GITHUB_REPOSITORY_OWNER/vks-terminal-vcenter) names one image by its digest, as \`toolboxImage\` or with \`--toolbox-image\`. Neither starts an image by its tag."
             echo
             echo "\`gh attestation verify oci://IMAGE@DIGEST --repo $GITHUB_REPOSITORY\` shows that this repository's release workflow published an image."

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2317,SC2016 # functions are called through check; the inner script expands in its own shell
 # idle TOOLBOX: tests how `toolbox start` ends an unused pod (its idle settings, toolbox-idle.env),
-# outside the image. TOOLBOX is the toolbox binary: a build of ../toolbox (go build -o /tmp/toolbox
-# ./image/toolbox), or the image's (CI copies it out). Each case runs `toolbox start` as PID 1 of its
+# outside an image. TOOLBOX is the toolbox binary: a build of ../toolbox (go build -o /tmp/toolbox
+# ./runtime/toolbox), or an image's (CI copies it out). Each case runs `toolbox start` as PID 1 of its
 # own PID namespace, as in a pod, with hours of a few seconds, and connects to it with nsenter, whose
 # processes have parent 0 there, like kubectl exec's. It needs unshare, nsenter and dtach (CI
 # installs dtach), and runs as root or with user namespaces.

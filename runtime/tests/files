@@ -1,0 +1,11 @@
+etc/profile.d/vks-terminal.sh
+usr/local/bin/toolbox
+usr/local/bin/toolbox-info
+usr/local/bin/vks-terminal-auth
+usr/local/bin/vks-terminal-files
+usr/local/bin/vks-terminal-kubeconfig
+usr/local/bin/vks-terminal-shell
+usr/local/share/vks-terminal/versions/vks-terminal-auth
+usr/share/doc/vks-terminal/LICENSE
+usr/share/doc/vks-terminal/NOTICE
+usr/share/doc/vks-terminal/go.LICENSE
