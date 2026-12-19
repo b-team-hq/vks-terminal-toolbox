@@ -7,9 +7,11 @@
 # Jobs that build run third-party code (Go and aqua's CLIs), so they get a read-only token and log
 # in nowhere. Only the two publish jobs can write, and they run nothing but podman, skopeo, jq and
 # gh, on what the build jobs saved:
+#   environment     read-only: the GitHub environment "release" has a required reviewer. GitHub
+#                   makes an environment a job names when the repository has none, with no
+#                   reviewer, so this job, which names none, looks before any job does.
 #   check           read-only: the tag, VERSION and the Kubernetes minor versions. It runs in the
-#                   GitHub environment "release", so a reviewer set there approves the run before
-#                   anything builds.
+#                   environment "release", so its reviewer approves the run before anything builds.
 #   auth            read-only: vks-terminal-auth checked and built; its image and archive saved
 #   image           read-only: vks-terminal:<minor>-<version>, one per Kubernetes minor version, each
 #                   built with vks-terminal-auth from this commit (its build is reproducible),
@@ -17,7 +19,8 @@
 #   publish-images  packages: write. Pushes vks-terminal-auth:<release> and the toolbox images
 #                   vks-terminal:<minor>-<release>, reads their digests and attests them. A tag the
 #                   registry has already is never pushed again: its image stays, and its digest is
-#                   the one the release names.
+#                   the one the release names, if this workflow attested it. If not, the run
+#                   stops: a release names no image without an attestation.
 #   publish         contents: write. The GitHub release: vks-terminal-auth's archive,
 #                   toolbox-images.json (the release's name and every image's digest, in the form
 #                   vks-terminal-vcfa pins) and their SHA256SUMS.
@@ -47,8 +50,26 @@ env:
   AUTH: ghcr.io/${{ github.repository_owner }}/vks-terminal/vks-terminal-auth
 
 jobs:
+  environment:
+    name: Check the release environment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the environment's protection rules
+    steps:
+      - name: The environment "release" has a required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '[.protection_rules[]?.type]') ||
+            fail "could not read the environment \"release\": make it in the repository's settings, with a required reviewer, before a release"
+          jq -e 'any(. == "required_reviewers")' <<<"$rules" > /dev/null ||
+            fail "the environment \"release\" has no required reviewer: nobody would approve this release. Add one in the repository's settings"
+
   check:
     name: Check the tag
+    needs: environment
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # A reviewer on this environment (repository settings) approves a release before it builds.
@@ -192,6 +213,7 @@ jobs:
         id: publish
         env:
           TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
@@ -200,11 +222,16 @@ jobs:
           # publish LOCAL REMOTE: pushes the loaded image LOCAL as REMOTE, a tag, and leaves its
           # digest in $digest. A tag the registry has already is left as it is, and $digest is that
           # image's: a published tag never moves, since VKS Terminal pins the image it names by
-          # digest (an earlier run of this release pushed it). An image this run pushes is one to
-          # attest.
+          # digest. It has to be one an earlier run of this release pushed and attested: an image
+          # this workflow did not attest is not one to name in a release, and attesting it now
+          # would vouch for whatever is there. An image this run pushes is one to attest.
           publish() {
             if digest=$(skopeo inspect --format '{{.Digest}}' "docker://$2" 2>"$RUNNER_TEMP/inspect"); then
-              echo "::warning::$2 is published already, as $digest: left as it is"
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "no digest for $2"
+              gh attestation verify "oci://${2%:*}@$digest" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" > "$RUNNER_TEMP/verify" 2>&1 ||
+                fail "$2 is published already, as $digest, and this workflow's attestation of it was not found ($(tail -n 1 "$RUNNER_TEMP/verify")). Run this job again if that is an outage. If the image has none, release under another name (the next candidate, or the next version), or delete the tag from the package first"
+              echo "::warning::$2 is published already, as $digest, and attested: left as it is"
             else
               # Only a tag the registry says it does not have is pushed: any other answer stops here.
               grep -qi 'manifest unknown' "$RUNNER_TEMP/inspect" ||
@@ -228,13 +255,19 @@ jobs:
           podman logout ghcr.io
           skopeo logout ghcr.io
           echo "digests=$digests" | tee -a "$GITHUB_OUTPUT"
-          # Every image this run pushed, by digest, for their attestations.
+      # Every image this run pushed, by digest, also when the step above stopped part of the way:
+      # what is pushed is attested in the same run, so that a later run finds it attested.
+      - name: List the images this run pushed
+        id: pushed
+        if: ${{ !cancelled() }}
+        run: |
+          [ -s "$RUNNER_TEMP/subjects" ] || exit 0
           cat "$RUNNER_TEMP/subjects"
-          if [ -s "$RUNNER_TEMP/subjects" ]; then echo "attest=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "attest=yes" >> "$GITHUB_OUTPUT"
       # GitHub's provenance attestations: gh attestation verify oci://IMAGE@DIGEST --repo OWNER/REPO
       # shows that this workflow published it, from this tag.
       - name: Attest the images
-        if: steps.publish.outputs.attest == 'yes'
+        if: ${{ !cancelled() && steps.pushed.outputs.attest == 'yes' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: ${{ runner.temp }}/subjects
