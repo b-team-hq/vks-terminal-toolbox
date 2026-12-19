@@ -67,6 +67,9 @@ The pod sets no environment, user or command, so the image does:
 | `ENV PATH` | With `/usr/local/bin` in it |
 | `LABEL vks-terminal.contract` | `1` |
 
+`ENV VKS_TERMINAL_KUBERNETES`, the Kubernetes minor version the image's kubectl is for, such as
+`1.36`, is optional: `toolbox info` and the login shell's first lines show it.
+
 ### The start
 
 `toolbox start` is the pod's first process. VKS Terminal reads the pod's log and waits for one of
@@ -82,8 +85,8 @@ Before it prints `ready`, `toolbox start`:
 
 1. Checks that the three volumes are writable.
 2. Writes the CA bundle `/var/lib/vks-terminal/ca-certificates.crt` (`SSL_CERT_FILE`): the image's
-   public CAs, read from `/etc/ssl/certs/ca-certificates.crt`, then `ca.crt` from the settings if
-   the pod has one.
+   public CAs ([where it looks for them](#what-the-programs-need-of-the-image)), then `ca.crt` from
+   the settings if the pod has one.
 3. Runs `vks-terminal-auth setup` if the pod has settings, which writes the kubeconfig.
 
 After either line it stays up, reaps the processes handed to it, and exits 0 at once on SIGTERM or
@@ -121,11 +124,16 @@ And in the filesystem:
 
 | Path | Needed for |
 | --- | --- |
-| `/etc/ssl/certs/ca-certificates.crt` | The public CAs, in PEM, that `toolbox start` puts in the CA bundle |
+| The distribution's public CAs, in one PEM file | What `toolbox start` puts in the CA bundle. It takes the first of these that holds a certificate: `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu), `/etc/pki/tls/certs/ca-bundle.crt` (Photon OS, Fedora, RHEL and UBI), `/etc/ssl/ca-bundle.pem` (openSUSE), `/etc/pki/tls/cacert.pem`, `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/ssl/cert.pem` (Alpine). With none, the start fails and says so |
 | `/proc` | How `toolbox start` tells a toolbox in use from an unused one, and `vks-terminal-shell` one shell's connections from another's |
 
-A login shell reads `/etc/profile` as in any image. The default image's prints
-`toolbox info --brief` there; nothing in VKS Terminal reads it.
+A login shell reads `/etc/profile` as in any image. Where that reads `/etc/profile.d/*.sh`, as
+most do, the runtime's `vks-terminal.sh` prints `toolbox info --brief` and gives the shell a
+`clear` if the image has none; nothing in VKS Terminal reads it.
+
+Nothing here needs a line for user 1000 in `/etc/passwd`, and none of the paths the pod mounts
+volumes at has to be in the image. With a line in `/etc/passwd` the prompt has a name to show, and
+tools that look the user up, such as ssh, work.
 
 ## The settings
 
@@ -152,6 +160,18 @@ token files itself, and deletes the pod when the user signs out.
   `vks-terminal-shell --version` and `vks-terminal-files --version`. Without the first it falls
   back to a script that needs `dtach`, `ps`, `setsid` and `stty`; without the second it says that
   uploads are not available.
+
+## Checking an image
+
+[`runtime/check-image`](../runtime/check-image) checks an image against this page with podman or
+docker: its configuration, and then, started as each flavor of VKS Terminal starts a toolbox pod,
+the lines it prints, the programs, what they need and what `toolbox start` leaves. It reaches no
+cluster. [`examples/`](../examples/README.md) has toolbox images on Photon OS and on Red Hat's UBI
+that pass it, and [build-your-own.md](build-your-own.md) is the guide to making one.
+
+```bash
+runtime/check-image registry.example.com/tools/my-toolbox@sha256:...
+```
 
 ## Changes
 

@@ -24,9 +24,11 @@ make 1.36                                                       # one image
 make REPOSITORY=registry.example.com/vks-terminal/vks-terminal  # tagged for a registry
 ```
 
-`make` first builds vks-terminal-auth from [`../auth`](../auth/README.md), as the image
-`vks-terminal-auth:<version>`, and each image carries that build. A change to `../auth` is in the
-next images you build.
+`make` first builds the runtime from [`../runtime`](../runtime/README.md), as the image
+`vks-terminal-runtime:<version>` (and for it vks-terminal-auth, from [`../auth`](../auth/README.md)),
+and each image carries that build. A change to `../runtime` or `../auth` is in the next images you
+build. `make RUNTIME_IMAGE=...` builds on a runtime you name instead, such as a release's, by
+digest.
 
 ## Test the images
 
@@ -35,11 +37,13 @@ make test        # every image
 make test-1.36   # one image
 ```
 
-Each test starts the image as the VKS Terminal page starts it: user 1000 without privileges, a
-read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
+A test has two halves. The first is the contract's: [`../runtime/check-image`](../runtime/check-image)
+checks the image against [the toolbox contract](../docs/contract.md), as it checks any toolbox
+image, whoever built it. The second is this image's own: [`tests/run`](tests/run) checks what the
+image holds. It starts the image as the VKS Terminal page starts it: user 1000 without privileges,
+a read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
 network, and the settings in [`tests/settings`](tests/settings) (neutral values and two test
-CAs). Once the image says `vks-terminal: ready`, its log must start with the
-[toolbox contract](../docs/contract.md) that its label `vks-terminal.contract` names, and
+CAs). Once the image says `vks-terminal: ready`,
 [goss](https://github.com/goss-org/goss) checks it from inside:
 
 | Tests | Check |
@@ -50,7 +54,7 @@ CAs). Once the image says `vks-terminal: ready`, its log must start with the
 | [`tests/scanners.yaml`](tests/scanners.yaml) | The dpkg records scanners read |
 | [`tests/git.yaml`](tests/git.yaml) | git clones, commits and pushes, its credential cache stays in memory, and ssh's agent and keys work |
 | [`tests/shell.yaml`](tests/shell.yaml) | What a user's shell needs and shows: the login shell's first lines, `toolbox info`, bash completion, and the commands the page's shell command uses |
-| [`tests/start.yaml`](tests/start.yaml) | What `toolbox start` leaves: the CA bundle, kubectl's context, the environment, and that the image is for its tag's Kubernetes version |
+| [`tests/start.yaml`](tests/start.yaml) | The pod's first process and user, and that the image is for its tag's Kubernetes version |
 
 The image then starts twice more, without its writable volumes and with settings whose cluster CA
 is not a certificate ([`tests/bad-settings`](tests/bad-settings)), and must say `vks-terminal:
@@ -131,12 +135,9 @@ of `clis/all/aqua.yaml`, [which versions](../docs/toolbox.md#which-versions), an
 | [`clis/`](clis/) | The CLI sets, each an `aqua.yaml` and its `aqua-checksums.json`. `aqua-registry.yaml` defines antctl and kctrl, which aqua's standard registry lacks; `aqua-policy.yaml` lets aqua use it. |
 | [`Containerfile`](Containerfile) | The image, stage by stage |
 | [`licenses/`](licenses/) | Each CLI's licence and notice files, and [`update`](licenses/update), which takes them from each CLI's project at the version the sets name (`update --check` compares only) |
-| [`Makefile`](Makefile) | Builds vks-terminal-auth, then the images; tests the images |
+| [`Makefile`](Makefile) | Builds the runtime, then the images; tests the images |
 | [`os/dpkg-status`](os/dpkg-status) | Writes the dpkg records scanners read ([scanning](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/security.md#scanning-the-image)) |
 | [`os/slices/`](os/slices/) | The Chisel slices for bash-completion and dtach |
-| [`overlay/`](overlay/) | Files the image carries as they are: the login shell's setup, and `THIRD-PARTY`, which says where every part's licence is |
+| [`overlay/`](overlay/) | Files the image carries as they are: the login shell's setup (the runtime adds its own lines, [`vks-terminal.sh`](../runtime/files/etc/profile.d/vks-terminal.sh)), and `THIRD-PARTY`, which says where every part's licence is |
 | [`tests/`](tests/) | The goss tests, the pod's settings for them, `run`, which tests one image, and `check-clis`, which checks the sets against `clis.yaml`, `licenses/update` and [the guide](../docs/toolbox.md) without building (with its tests, `check_clis_test.py`) |
-| [`../auth/cmd/vks-terminal-shell/`](../auth/cmd/vks-terminal-shell/main.go) | `vks-terminal-shell`, which the build checks and builds as it does toolbox, from `../auth` (the build context `auth-source`, which make passes) |
-| [`../auth/cmd/vks-terminal-files/`](../auth/cmd/vks-terminal-files/main.go) | `vks-terminal-files`, which writes the files a user uploads from the page; checked and built as `vks-terminal-shell` is |
-| [`toolbox/`](toolbox/) | `toolbox`, in Go with no dependencies: `toolbox info` ([what it shows](../docs/toolbox.md#toolbox-info); `toolbox-info` is a link to it) and `toolbox start`, the image's command. The build checks it (`gofmt`, `go vet`, `go test`) and builds it in the Go image `../auth` pins. |
-| [`vks-terminal-kubeconfig/`](vks-terminal-kubeconfig/) | `vks-terminal-kubeconfig`, checked and built in the same way ([what it does](../docs/toolbox.md#vks-terminal-kubeconfig)) |
+| [`../runtime/`](../runtime/README.md) | The runtime, which the image copies in whole: `toolbox` (the image's command), `vks-terminal-auth`, `vks-terminal-shell`, `vks-terminal-files` and `vks-terminal-kubeconfig` |

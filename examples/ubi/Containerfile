@@ -1,0 +1,52 @@
+# A VKS Terminal toolbox on Red Hat's Universal Base Image 9 (minimal): the smallest toolbox on UBI.
+# It keeps the toolbox contract (../../docs/contract.md) with the VKS Terminal runtime, kubectl and
+# what UBI has already. CI builds it and checks it with ../../runtime/check-image, so it also
+# shows that the runtime works on UBI. To make it yours, add your tools where the comment says.
+#
+# Build it with make (../Makefile), or by hand:
+#   podman build --platform linux/amd64 -t my-toolbox .
+
+# UBI, an image index pinned by its digest.
+ARG BASE=docker.io/redhat/ubi9-minimal:9.9@sha256:47b58c9be571650bbf7007cd1a8249889cf72c0bfc2b01e62256284911d9d986
+# The VKS Terminal runtime, of the version of VKS Terminal's default toolbox. A local build
+# (../../runtime), or a release's.
+ARG RUNTIME_IMAGE=ghcr.io/b-team-hq/vks-terminal/vks-terminal-runtime:0.14.0
+
+FROM ${RUNTIME_IMAGE} AS runtime
+
+FROM ${BASE}
+# kubectl, of your clusters' Kubernetes minor version or the one before or after it, checked against
+# the digest its release publishes. Its version goes where toolbox info reads the tools' versions:
+# one file per tool, named as the tool, with the version on its first line.
+ARG KUBECTL_VERSION=v1.36.8
+ARG KUBECTL_SHA256=ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d
+ADD --chmod=0755 https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl /usr/local/bin/kubectl
+RUN echo "${KUBECTL_SHA256}  /usr/local/bin/kubectl" | sha256sum -c - \
+ && mkdir -p /usr/local/share/vks-terminal/versions \
+ && echo "${KUBECTL_VERSION#v}" > /usr/local/share/vks-terminal/versions/kubectl
+# Your tools go here, such as:
+#   RUN microdnf install -y git jq && microdnf clean all
+# dtach is worth having if UBI offers it: with it a shell outlives its terminal connection.
+
+# The runtime: the programs VKS Terminal runs in a toolbox pod, at their paths.
+COPY --from=runtime / /
+
+# A name for user 1000, which a toolbox pod runs as. Nothing in the runtime needs it; with it the
+# prompt and tools such as ssh know the user, and UBI's login shell does not start by saying that
+# it cannot find a name for user ID 1000.
+RUN echo 'toolbox:x:1000:1000:VKS toolbox:/home/toolbox:/bin/bash' >> /etc/passwd \
+ && echo 'toolbox:x:1000:' >> /etc/group
+
+# What a toolbox pod takes from the image, since it sets none of it itself: the contract's label,
+# the environment, the user and the command. VKS_TERMINAL_KUBERNETES is the one variable the
+# contract does not ask for: kubectl's minor version, which toolbox info and the login shell show.
+LABEL vks-terminal.contract="1"
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \
+    HOME=/home/toolbox \
+    KUBECONFIG=/home/toolbox/.kube/config \
+    SSL_CERT_FILE=/var/lib/vks-terminal/ca-certificates.crt \
+    VKS_TERMINAL_ENV=/opt/vks-terminal/vks-terminal.env \
+    VKS_TERMINAL_KUBERNETES=1.36
+USER 1000:1000
+WORKDIR /home/toolbox
+CMD ["/usr/local/bin/toolbox", "start"]

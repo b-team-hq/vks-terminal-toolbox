@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # the container's shell expands these, not this one
+# check-image IMAGE: checks that a container image keeps the toolbox contract (../docs/contract.md),
+# so that VKS Terminal can run it as a toolbox, whatever it is built on and whatever tools it holds.
+# It looks at the image's configuration, starts the image the way each flavor of VKS Terminal starts
+# a toolbox pod, and runs in it what VKS Terminal runs. It reaches no cluster, VCF Automation or
+# vCenter: the settings it gives the image are made up, and the containers have no network.
+#
+# It needs podman or docker (ENGINE=docker to choose; podman if both are there), and an image for
+# linux/amd64 that the engine has or can pull. It prints one line per check and exits 0 if every
+# check passed, 1 if one failed, 2 if it could not run.
+#
+# What it cannot see: that the image's tools are the ones you want, and that kubectl is close enough
+# to your clusters' Kubernetes versions. It only checks that kubectl is there and reads the
+# kubeconfig a toolbox gets.
+set -euo pipefail
+
+# The toolbox contracts this script knows how to check.
+known_contracts=' 1 '
+
+usage() { echo "usage: check-image IMAGE   (ENGINE=podman|docker)" >&2; exit 2; }
+[ $# -eq 1 ] || usage
+case $1 in -*) usage ;; esac
+image=$1
+
+engine=${ENGINE:-}
+if [ -z "$engine" ]; then
+  if command -v podman >/dev/null; then engine=podman; else engine=docker; fi
+fi
+command -v "$engine" >/dev/null || { echo "check-image: needs podman or docker" >&2; exit 2; }
+command -v timeout >/dev/null || { echo "check-image: needs timeout (coreutils)" >&2; exit 2; }
+
+failed=0
+ok() { echo "ok    $*"; }
+fail() { echo "FAIL  $*"; failed=$((failed + 1)); }
+note() { echo "note  $*"; }
+# check WHAT COMMAND...: the command succeeds.
+check() { if "${@:2}" >/dev/null 2>&1; then ok "$1"; else fail "$1"; fi; }
+# is PASSED FAILED COMMAND...: one check with a line for each outcome.
+is() { if "${@:3}" >/dev/null 2>&1; then ok "$1"; else fail "$2"; fi; }
+
+work=$(mktemp -d)
+container=''
+stop() { [ -z "$container" ] || "$engine" rm -f "$container" >/dev/null 2>&1 || true; container=''; }
+cleanup() { stop; rm -rf -- "$work"; }
+trap cleanup EXIT
+
+# The settings of a pod made by the VKS Terminal page, with made-up values, a toolbox CA and a
+# cluster CA (two test certificates that sign nothing in use). A container's user 1000 reads them.
+mkdir "$work/settings"
+cat > "$work/settings/vks-terminal.env" <<'EOF'
+VCFA_URL='https://vcfa.example.com'
+ORG='my-org'
+PROJECT='default-project'
+NAMESPACE='my-namespace'
+NAMESPACE_ENDPOINT='/proxy/k8s/namespaces/my-namespace'
+CLUSTER='my-cluster'
+CLUSTER_UID='0b7c2f5e-1111-2222-3333-444455556666'
+CLUSTER_SERVER='https://192.0.2.10:6443'
+EOF
+cat > "$work/settings/ca.crt" <<'EOF'
+-----BEGIN CERTIFICATE-----
+MIIBojCCAUmgAwIBAgIUUOTm5bXnzHJ5sm/0ZEYFq019vWIwCgYIKoZIzj0EAwIw
+HjEcMBoGA1UEAwwTVktTIHRvb2xib3ggdGVzdCBDQTAgFw0yNjEyMTAyMDUxMDVa
+GA8yMTI2MTExNjIwNTEwNVowHjEcMBoGA1UEAwwTVktTIHRvb2xib3ggdGVzdCBD
+QTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKJUXwaX94WINlmiJYJiEcwo4XN9
+GIeypFolJzt+NMZebIB7v4SHWEfmLPRf9I4coezuweI+pdCsoeJCWXvDO6+jYzBh
+MB0GA1UdDgQWBBRAZxihym0Rl6113716k4y2HG6+1TAfBgNVHSMEGDAWgBRAZxih
+ym0Rl6113716k4y2HG6+1TAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIB
+BjAKBggqhkjOPQQDAgNHADBEAiApPsdz2QAD9BtRixCP3CQn+SlFxSvOFYiSHYoQ
+JM7mpgIgX2pzEVcytWDuRjuRnHfAU92zFQw2mZpSRsF7yesP3YI=
+-----END CERTIFICATE-----
+EOF
+cat > "$work/settings/cluster-ca.crt" <<'EOF'
+-----BEGIN CERTIFICATE-----
+MIIBtDCCAVmgAwIBAgIUaclMk5kkI4xzNuXF2ASMQCTBlscwCgYIKoZIzj0EAwIw
+JjEkMCIGA1UEAwwbVktTIHRvb2xib3ggdGVzdCBjbHVzdGVyIENBMCAXDTI2MTIx
+MDIwNTEwNVoYDzIxMjYxMTE2MjA1MTA1WjAmMSQwIgYDVQQDDBtWS1MgdG9vbGJv
+eCB0ZXN0IGNsdXN0ZXIgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQFGsPD
+CsIinoBQxYydUXfxJ7qAIryIKLCNonXsQURGowMt20iMYeKoe9g1wQGk1k4XdSmf
+hAUD+JoSFM2PUZ5Co2MwYTAdBgNVHQ4EFgQUZJ8HaQkXX1bmESAzx2ApMhCimp0w
+HwYDVR0jBBgwFoAUZJ8HaQkXX1bmESAzx2ApMhCimp0wDwYDVR0TAQH/BAUwAwEB
+/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhAP1RmhqCthpa5Jkc
+OOS2vZggr1Ej8aJeq9hAfXLvfVlWAiEAluyGkA2OpiGvmllBU/R+
+-----END CERTIFICATE-----
+EOF
+chmod 0755 "$work" "$work/settings"
+chmod 0644 "$work/settings"/*
+
+# A toolbox pod: user 1000 without privileges, a read-only root filesystem, no network here.
+# podman adds writable /tmp, /run and /var/tmp to a read-only container unless told not to.
+pod=(--network none --read-only --user 1000:1000 --cap-drop all --security-opt no-new-privileges)
+[ "$engine" != podman ] || pod+=(--read-only-tmpfs=false)
+settings=(-v "$work/settings:/opt/vks-terminal:ro,z")
+volumes=(--tmpfs /var/lib/vks-terminal:mode=0777 --tmpfs /home/toolbox:mode=0777 --tmpfs /tmp:mode=0777)
+
+# start [OPTION...]: starts a container of the image with its own command, and waits, as VKS
+# Terminal does, for the line that ends the start (in $line), for a minute at most.
+line=''
+start() {
+  stop
+  line='(it did not start)'
+  rm -f "$work/cid"
+  if ! container=$("$engine" run -d --cidfile "$work/cid" "${pod[@]}" "$@" "$image" 2>"$work/run"); then
+    # The engine made a container that it could not start: nothing to wait for.
+    container=$(cat "$work/cid" 2>/dev/null || true)
+    stop
+    return 0
+  fi
+  local status=0
+  line=$(timeout 60 grep -m1 -E '^vks-terminal: (ready|install failed)$' < <("$engine" logs -f "$container" 2>&1)) || status=$?
+  case $status in
+    0) ;;
+    124) line='(neither line within a minute)' ;;
+    *) line='(it ended without either line)' ;;
+  esac
+}
+log() { "$engine" logs "$container" 2>&1 | sed 's/^/      /'; }
+# inside COMMAND...: runs a command in the container, as VKS Terminal's exec does.
+inside() { "$engine" exec "$container" "$@"; }
+# contents FILE: a file in the container, read with bash alone: the contract names no cat.
+contents() {
+  inside bash -c 'while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; done < "$1"' bash "$1"
+}
+running() { [ -n "$container" ] && [ "$("$engine" inspect --format '{{.State.Running}}' "$container" 2>/dev/null)" = true ]; }
+# on_path PROGRAM: an exec finds the program by its name, as VKS Terminal's does. It runs the
+# program with no arguments and nothing to read, which does nothing with the ones the contract
+# names; an exec that finds no such program ends with 127, or 126 if it cannot run it.
+on_path() {
+  local status=0
+  timeout 20 "$engine" exec "$container" "$1" </dev/null >/dev/null 2>&1 || status=$?
+  [ "$status" != 126 ] && [ "$status" != 127 ]
+}
+
+echo "== $image, with $engine"
+"$engine" image inspect "$image" >/dev/null 2>&1 || "$engine" pull -q "$image" >/dev/null ||
+  { echo "check-image: no image $image" >&2; exit 2; }
+config() { "$engine" image inspect --format "$1" "$image"; }
+
+echo "-- Its configuration"
+label=$(config '{{index .Config.Labels "vks-terminal.contract"}}')
+case $known_contracts in
+  *" $label "*) ok "label vks-terminal.contract is $label" ;;
+  *) fail "label vks-terminal.contract is \"$label\": this script checks contract$known_contracts" ;;
+esac
+platform=$(config '{{.Os}}/{{.Architecture}}')
+is "it is for linux/amd64" "it is for $platform, not linux/amd64" [ "$platform" = linux/amd64 ]
+cmd=$(config '{{json .Config.Cmd}}') entrypoint=$(config '{{json .Config.Entrypoint}}')
+if [ "$cmd" = '["/usr/local/bin/toolbox","start"]' ] && { [ "$entrypoint" = null ] || [ "$entrypoint" = '[]' ]; }; then
+  ok 'CMD is ["/usr/local/bin/toolbox", "start"], with no ENTRYPOINT'
+else
+  fail "CMD is $cmd and ENTRYPOINT $entrypoint: want CMD [\"/usr/local/bin/toolbox\", \"start\"] and no ENTRYPOINT"
+fi
+user=$(config '{{.Config.User}}')
+is "USER is 1000:1000" "USER is \"$user\", not 1000:1000" [ "$user" = 1000:1000 ]
+env=$(config '{{range .Config.Env}}{{println .}}{{end}}')
+for want in HOME=/home/toolbox KUBECONFIG=/home/toolbox/.kube/config \
+  SSL_CERT_FILE=/var/lib/vks-terminal/ca-certificates.crt VKS_TERMINAL_ENV=/opt/vks-terminal/vks-terminal.env; do
+  if grep -qxF "$want" <<<"$env"; then ok "ENV $want"; else
+    fail "ENV ${want%%=*} is \"$(sed -n "s/^${want%%=*}=//p" <<<"$env")\", not ${want#*=}"
+  fi
+done
+path=$(sed -n 's/^PATH=//p' <<<"$env")
+case ":$path:" in
+  *:/usr/local/bin:*) ok "ENV PATH has /usr/local/bin" ;;
+  *) fail "ENV PATH is \"$path\", without /usr/local/bin" ;;
+esac
+
+echo "-- Started as VKS Terminal for VCF Automation starts it"
+start "${settings[@]}" "${volumes[@]}"
+ready=false
+if [ "$line" = 'vks-terminal: ready' ]; then
+  ready=true
+  ok "it says vks-terminal: ready"
+  first=$("$engine" logs "$container" 2>/dev/null | sed -n 1p)
+  is "its first line is $first" "its first line on standard output is \"$first\", not \"vks-terminal: contract $label\"" \
+    [ "$first" = "vks-terminal: contract $label" ]
+else
+  fail "it does not say vks-terminal: ready: $line. Its log:"
+  if [ -n "$container" ]; then log; else sed 's/^/      /' "$work/run"; fi
+fi
+
+# A toolbox stays up after either line, so its programs can be checked in one that failed to
+# install too: what is missing is often why.
+if running; then
+  # The programs VKS Terminal runs, by their paths, and that they are one version.
+  version=$(inside /usr/local/bin/vks-terminal-shell --version 2>/dev/null | sed -n 's/^vks-terminal-shell //p') || version=''
+  is "vks-terminal-shell --version: $version" "/usr/local/bin/vks-terminal-shell --version does not print its version" \
+    grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<<"$version"
+  for program in 'vks-terminal-files --version' 'vks-terminal-auth version' 'vks-terminal-kubeconfig version'; do
+    read -r name arg <<<"$program"
+    got=$(inside "/usr/local/bin/$name" "$arg" 2>&1 | sed -n 1p) || got=''
+    is "$program: $version" "/usr/local/bin/$program says \"$got\", not \"$name $version\"" [ "$got" = "$name $version" ]
+  done
+  check "toolbox info describes the toolbox" inside /usr/local/bin/toolbox info -o json
+
+  # What they need on the PATH.
+  for program in bash kubectl sh env base64 dirname mkdir mv rm; do
+    is "$program is on the PATH" "$program is not on the PATH" on_path "$program"
+  done
+  if on_path dtach; then
+    ok "dtach is on the PATH: a shell outlives its connection"
+  else
+    note "no dtach: a shell ends with its connection, and the page starts a new one each time"
+  fi
+else
+  note "the container is not running, so its programs are not checked"
+fi
+
+if $ready; then
+  # What toolbox start left: the CA bundle and kubectl's context.
+  # The public CAs are the first of these files that holds a certificate, as toolbox start reads
+  # them. The bundle is that file, then the toolbox CA; some distributions end theirs with empty
+  # lines, which the comparison leaves out of both.
+  contents /var/lib/vks-terminal/ca-certificates.crt > "$work/bundle" 2>/dev/null || : > "$work/bundle"
+  from=''
+  for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem \
+    /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do
+    contents "$f" > "$work/public" 2>/dev/null || continue
+    if grep -q 'BEGIN CERTIFICATE' "$work/public"; then from=$f; break; fi
+  done
+  if [ -n "$from" ] && cat "$work/public" "$work/settings/ca.crt" | grep -v '^$' |
+    cmp -s - <(grep -v '^$' "$work/bundle"); then
+    ok "the CA bundle is the image's public CAs ($from), then the toolbox CA"
+  else
+    fail "the CA bundle /var/lib/vks-terminal/ca-certificates.crt is not the image's public CAs (${from:-none found}), then the toolbox CA"
+  fi
+  context=$(inside kubectl config current-context 2>&1 | sed -n 1p) || context=''
+  is "kubectl's context is the settings' cluster" "kubectl config current-context says \"$context\", not portal:my-cluster" \
+    [ "$context" = portal:my-cluster ]
+
+  # A login shell, and an upload from the page.
+  got=$(inside bash -lc 'echo check-image-shell' 2>/dev/null | tail -n 1) || got=''
+  is "bash -l starts" "bash -l does not start, or fails in /etc/profile" [ "$got" = check-image-shell ]
+  upload=$(printf '%s\n%s' '{"dir":"check-image","files":[{"name":"a.txt","size":5}]}' hello |
+    "$engine" exec -i "$container" /usr/local/bin/vks-terminal-files put 2>&1) || true
+  if grep -qF '"done":true' <<<"$upload" && [ "$(contents /home/toolbox/check-image/a.txt 2>/dev/null)" = hello ]; then
+    ok "vks-terminal-files put writes an upload into the home folder"
+  else
+    fail "vks-terminal-files put did not write an upload into the home folder: $(tr '\n' ' ' <<<"$upload")"
+  fi
+fi
+
+echo "-- Started as VKS Terminal for vCenter starts it (no settings)"
+start "${volumes[@]}"
+if [ "$line" = 'vks-terminal: ready' ]; then
+  ok "it says vks-terminal: ready"
+else
+  fail "it does not say vks-terminal: ready: $line. Its log:"
+  [ -z "$container" ] || log
+fi
+
+echo "-- Started without its writable volumes"
+start "${settings[@]}"
+is "it says vks-terminal: install failed" "it says \"$line\", not vks-terminal: install failed" \
+  [ "$line" = 'vks-terminal: install failed' ]
+stop
+
+if [ "$failed" -eq 0 ]; then
+  echo "== $image keeps toolbox contract $label"
+else
+  echo "== $image does not keep the toolbox contract: $failed checks failed (docs/contract.md says what each needs)"
+  exit 1
+fi

@@ -101,7 +101,7 @@ comment lines follow the YAML: how long kubectl acts as you, and how to use anot
 `toolbox info --brief` prints what a login shell shows first: the cluster and its Kubernetes
 version, where to find more, and when the toolbox ends by itself, if it does.
 
-`toolbox` is a Go program with no dependencies (`image/toolbox/`). `toolbox info` reads the pod's
+`toolbox` is a Go program with no dependencies (`runtime/toolbox/`). `toolbox info` reads the pod's
 settings and the versions the image build recorded, and asks kubectl for its contexts
 (`kubectl config view`). `toolbox start` is the image's command, the pod's first process
 ([how a pod starts](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md)); it refuses to run as any other process, so it is not for a
@@ -218,25 +218,25 @@ documentation says which istioctl versions a mesh supports.
 | Layer | Contents | Same in every image |
 | --- | --- | --- |
 | Operating system | Chiselled Ubuntu 24.04 ([below](#chiselled-ubuntu)), about 70 MB | Yes |
-| Toolbox files | The login shell's setup, `/usr/share/doc/vks-terminal/THIRD-PARTY`, and in `/usr/local/share/vks-terminal` the CLI sets the image was built from | Yes |
+| Image files | The login shell's setup, `/usr/share/doc/vks-terminal/THIRD-PARTY`, and in `/usr/local/share/vks-terminal` the CLI sets the image was built from | Yes |
 | Shared CLIs | argocd, cilium, cmctl, helm, hubble, imgpkg, istioctl, k9s, kctrl, kubectx, kubens, velero, yq, each with its licence in `/usr/share/doc/<cli>` | Yes |
-| vks-terminal-auth | `/usr/local/bin/vks-terminal-auth`, and VKS Terminal's licence and notice and Go's licence in `/usr/share/doc/vks-terminal` (two layers) | Yes |
-| toolbox | `/usr/local/bin/toolbox` (`info`, and `start`, the image's command), and `/usr/local/bin/toolbox-info`, a link to it | Yes |
-| vks-terminal-kubeconfig | `/usr/local/bin/vks-terminal-kubeconfig` | Yes |
-| vks-terminal-shell | `/usr/local/bin/vks-terminal-shell`, the command of every terminal connection | Yes |
-| vks-terminal-files | `/usr/local/bin/vks-terminal-files`, which writes the files a user uploads from the page | Yes |
+| Runtime | The programs VKS Terminal runs in a pod, in `/usr/local/bin`: `toolbox` (`info`, and `start`, the image's command) with `toolbox-info`, a link to it, `vks-terminal-auth`, `vks-terminal-shell`, `vks-terminal-files` and `vks-terminal-kubeconfig`. With them, the login shell's first lines (`/etc/profile.d/vks-terminal.sh`), and VKS Terminal's licence and notice and Go's licence in `/usr/share/doc/vks-terminal` | Yes |
 | CLIs for one Kubernetes version | antctl, calicoctl, kubectl, each with its licence | No |
 
 An image is about 1.4 GB unpacked; all but about 200 MB of it is in the shared layers, so a
 registry or a node that has one image stores the others' shared part only once. (The build dates
-every file 1970, so that builds of the same sources give the same layers.) The build copies
-vks-terminal-auth and the licence files from the vks-terminal-auth image of the same version:
-built from `auth/` first (a release does the same: the build is reproducible, so it is the binary the
-release publishes).
-It builds toolbox and vks-terminal-kubeconfig itself, from their folders in `image/`, with the
-Go image `auth/` builds with, once their tests pass, and vks-terminal-shell and vks-terminal-files
-the same way, from `auth/` (vks-terminal-shell shares vks-terminal-auth's code for the shell; neither
-links its credentials code).
+every file 1970, so that builds of the same sources give the same layers.)
+
+The runtime layer is the runtime image of the same version, `vks-terminal-runtime`, copied in
+whole. That image is `FROM scratch` and holds nothing else: it is what makes an image a toolbox
+([the contract](#the-contract)), so an image on another operating system, or with other tools, can
+copy it in the same way. Its build (`runtime/`) takes vks-terminal-auth and the licence files from
+the vks-terminal-auth image of the same version, built from `auth/` first. It builds toolbox and
+vks-terminal-kubeconfig itself, from their folders in `runtime/`, with the Go image `auth/` builds
+with, once their tests pass, and vks-terminal-shell and vks-terminal-files the same way, from
+`auth/` (vks-terminal-shell shares vks-terminal-auth's code for the shell; neither links its
+credentials code). A release builds each from what the step before it saved: the runtime with the
+vks-terminal-auth image it publishes, and the toolbox images with the runtime it publishes.
 
 ## Chiselled Ubuntu
 
@@ -264,8 +264,9 @@ define.
 The image runs as user `toolbox` (1000), from `/home/toolbox`. The `Containerfile` labels each
 image with its VKS Terminal version (`org.opencontainers.image.version`), its Kubernetes version
 (`vks-terminal.kubernetes`), the add-on repository its CLI versions follow (`vks-terminal.catalog`),
-the vks-terminal-auth image its binary came from (`vks-terminal.auth`) and the toolbox contract it
-keeps (`vks-terminal.contract`).
+the runtime image its programs came from (`vks-terminal.runtime`) and the toolbox contract it
+keeps (`vks-terminal.contract`). The runtime image names the vks-terminal-auth image its binary came
+from (`vks-terminal.auth`).
 
 ## The contract
 

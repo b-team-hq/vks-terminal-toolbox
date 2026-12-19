@@ -1,0 +1,115 @@
+# The VKS Terminal runtime: what makes an image a toolbox (../docs/contract.md), and nothing else.
+# It is the five programs VKS Terminal runs in a toolbox pod, the login shell's first lines and
+# their licences, FROM scratch, at the paths they have in a toolbox image. A toolbox image copies it
+# in whole (COPY --from=...vks-terminal-runtime / /): the default images (../image) do, and so does
+# an image built on another base. Build it with make, which builds vks-terminal-auth (../auth)
+# first.
+#
+# The stages:
+#   auth          vks-terminal-auth, from its image (AUTH_IMAGE)
+#   toolbox       toolbox (info, and start, the pod's command), built from toolbox/ with Go (GO_IMAGE)
+#   kubeconfig    vks-terminal-kubeconfig, built from vks-terminal-kubeconfig/ with Go (GO_IMAGE)
+#   shell         vks-terminal-shell, built from ../auth (build context auth-source) with Go (GO_IMAGE)
+#   files         vks-terminal-files, built the same way
+#   layout        all of it, at its paths (/out)
+# The last stage, FROM scratch, is /out, in one layer.
+
+# vks-terminal-auth's image (../auth): a local build, or in a release the image the release
+# published, by digest.
+ARG AUTH_IMAGE
+# Go, pinned by its digest: the image ../auth builds with (make passes its GO_IMAGE).
+ARG GO_IMAGE
+
+# vks-terminal-auth, the pod's credential helper, with VKS Terminal's licence and notice.
+FROM ${AUTH_IMAGE} AS auth
+
+# toolbox: toolbox info, which describes the toolbox, and toolbox start, the pod's command (PID 1).
+# Formatted, vetted and tested, then built as vks-terminal-auth is, with VKS Terminal's version. It
+# uses Go's standard library only, so the build downloads nothing.
+FROM ${GO_IMAGE} AS toolbox
+ARG VERSION
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOPROXY=off
+COPY toolbox/ /src/
+WORKDIR /src
+RUN files=$(gofmt -l .); [ -z "$files" ] || { echo "gofmt: format $files" >&2; exit 1; }; \
+    go vet ./... && go test -count=1 ./... \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/toolbox .
+
+# vks-terminal-kubeconfig, which VKS Terminal for vCenter runs in its pods: checked and built as
+# toolbox is, and also from Go's standard library only.
+FROM ${GO_IMAGE} AS kubeconfig
+ARG VERSION
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOPROXY=off
+COPY vks-terminal-kubeconfig/ /src/
+WORKDIR /src
+RUN files=$(gofmt -l .); [ -z "$files" ] || { echo "gofmt: format $files" >&2; exit 1; }; \
+    go vet ./... && go test -count=1 ./... \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/vks-terminal-kubeconfig .
+
+# vks-terminal-shell, the command of every terminal connection: it starts the user's shell under
+# dtach, or returns to it. It is in ../auth's module, which make passes as the build context
+# auth-source, because vks-terminal-auth release shares its code for the shell (internal/dtach); it
+# links none of the code that handles credentials. Checked (that code only, as ../auth's make check
+# covers the rest) and built as toolbox is, from Go's standard library only.
+FROM ${GO_IMAGE} AS shell
+ARG VERSION
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOPROXY=off
+COPY --from=auth-source / /src/
+WORKDIR /src
+RUN files=$(gofmt -l cmd/vks-terminal-shell internal/dtach); [ -z "$files" ] || { echo "gofmt: format $files" >&2; exit 1; }; \
+    go vet ./cmd/vks-terminal-shell ./internal/dtach && go test -count=1 ./internal/dtach \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/vks-terminal-shell ./cmd/vks-terminal-shell
+
+# vks-terminal-files, which writes the files a user uploads from the page into their home folder.
+# It is in ../auth's module too, and also links none of the code that handles credentials. Checked
+# and built as vks-terminal-shell is.
+FROM ${GO_IMAGE} AS files
+ARG VERSION
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOPROXY=off
+COPY --from=auth-source / /src/
+WORKDIR /src
+RUN files=$(gofmt -l cmd/vks-terminal-files internal/upload); [ -z "$files" ] || { echo "gofmt: format $files" >&2; exit 1; }; \
+    go vet ./cmd/vks-terminal-files ./internal/upload && go test -count=1 ./internal/upload \
+ && go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=${VERSION}" \
+      -o /out/vks-terminal-files ./cmd/vks-terminal-files
+
+# The runtime as an image has it (/out): files/ at the same paths, the programs in /usr/local/bin,
+# and VKS Terminal's licence and notice and Go's licence, from the vks-terminal-auth archive, in
+# /usr/share/doc/vks-terminal.
+FROM ${GO_IMAGE} AS layout
+COPY files/ /out/
+# Modes set here, whatever the checkout has: files 0644, directories 0755.
+RUN chmod -R u=rw,go=r,a+X /out
+COPY --from=auth /vks-terminal-auth /out/usr/local/bin/vks-terminal-auth
+COPY --from=auth /licenses/ /out/usr/share/doc/vks-terminal/
+COPY --from=toolbox /out/toolbox /out/usr/local/bin/toolbox
+COPY --from=kubeconfig /out/vks-terminal-kubeconfig /out/usr/local/bin/vks-terminal-kubeconfig
+COPY --from=shell /out/vks-terminal-shell /out/usr/local/bin/vks-terminal-shell
+COPY --from=files /out/vks-terminal-files /out/usr/local/bin/vks-terminal-files
+# toolbox-info is toolbox info, by the name it is run as. vks-terminal-auth's version, as it
+# reports it, is what toolbox info lists it with.
+RUN ln -s toolbox /out/usr/local/bin/toolbox-info \
+ && mkdir -p /out/usr/local/share/vks-terminal/versions \
+ && /out/usr/local/bin/vks-terminal-auth version | cut -d' ' -f2 > /out/usr/local/share/vks-terminal/versions/vks-terminal-auth \
+ && chmod 0755 /out/usr/local/bin/* \
+ && chmod 0644 /out/usr/local/share/vks-terminal/versions/vks-terminal-auth
+
+# The image: every file of it is a part of a toolbox image's root filesystem. It has no command of
+# its own, since it is copied from and never run.
+FROM scratch
+COPY --from=layout /out/ /
+ARG AUTH_IMAGE
+ARG VERSION
+# vks-terminal.contract: the toolbox contract its programs keep (../docs/contract.md), the number
+# toolbox start prints first (toolbox/main.go). A label does not come along when an image is copied
+# from: a toolbox image sets its own.
+# vks-terminal.auth: the vks-terminal-auth image the binary came from.
+LABEL org.opencontainers.image.title="VKS Terminal runtime" \
+      org.opencontainers.image.description="What makes a container image a VKS Terminal toolbox: toolbox, vks-terminal-auth, vks-terminal-shell, vks-terminal-files and vks-terminal-kubeconfig, to copy into an image" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      vks-terminal.contract="1" \
+      vks-terminal.auth="${AUTH_IMAGE}"

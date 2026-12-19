@@ -8,6 +8,9 @@ A toolbox image holds kubectl, helm, k9s and the CLIs for VKS's add-ons on a chi
 one image per Kubernetes minor version. [docs/toolbox.md](docs/toolbox.md) says what is in an image,
 and why. [docs/contract.md](docs/contract.md) is the toolbox contract: what VKS Terminal runs and
 reads in a toolbox pod, whatever else the image holds.
+[docs/build-your-own.md](docs/build-your-own.md) is the guide to a toolbox image of your own, with
+your tools or on your base image, and [`runtime/check-image`](runtime/check-image) checks any image
+against the contract.
 
 ## The parts
 
@@ -16,7 +19,9 @@ Each folder is one part, with a `README.md` and a `Makefile` that builds and tes
 | Part | What it is | Build | Test |
 | --- | --- | --- | --- |
 | [auth/](auth/README.md) | vks-terminal-auth, which gives kubectl the user's identity, with `vks-terminal-shell` and `vks-terminal-files` | `make` | `make check` |
-| [image/](image/README.md) | The toolbox images, with `toolbox` (the pod's command) and `vks-terminal-kubeconfig` | `make` | `make test` |
+| [runtime/](runtime/README.md) | The runtime: the programs that make an image a toolbox, `toolbox` (the pod's command) and `vks-terminal-kubeconfig` with auth's three, as an image to copy from | `make` | `make test` |
+| [image/](image/README.md) | The toolbox images: the runtime, on an operating system, with the CLIs | `make` | `make test` |
+| [examples/](examples/README.md) | Toolbox images to start one of your own from: a default image with one more tool, and the runtime and kubectl on Photon OS and on Red Hat's UBI | `make` | `make test` |
 
 CI builds and tests the parts a pull request changes; merge once **CI result** is green.
 
@@ -31,10 +36,12 @@ The images are published at `ghcr.io/b-team-hq/vks-terminal/vks-terminal`, and v
 `ghcr.io/b-team-hq/vks-terminal/vks-terminal-auth`. Up to 0.13.1 they are the work of
 [VKS Terminal's releases](https://github.com/b-team-hq/vks-terminal-vcfa/releases), which built them
 from these folders when they were part of that repository. From 0.14.0 on they are this
-repository's.
+repository's, and a release also publishes the runtime, at
+`ghcr.io/b-team-hq/vks-terminal/vks-terminal-runtime`.
 
 A release is one tag, `v<version>`, on a commit in `main`. GitHub Actions builds and tests
-vks-terminal-auth and every image, publishes them, and makes the GitHub release last. A version is
+vks-terminal-auth, the runtime with it and every image with the runtime, publishes them, and makes
+the GitHub release last. A version is
 released once, and a published tag never moves: a run that finds a tag in the registry leaves it as
 it is, and stops unless the image there has this workflow's attestation.
 
