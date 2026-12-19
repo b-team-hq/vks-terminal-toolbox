@@ -198,7 +198,7 @@ echo "registry.example.com/tools/my-toolbox@$(cat digest)"
 | Flavor | How |
 | --- | --- |
 | [VKS Terminal for vCenter](https://github.com/b-team-hq/vks-terminal-vcenter#readme) | Install or upgrade with `--toolbox-image registry.example.com/tools/my-toolbox@sha256:...` |
-| [VKS Terminal](https://github.com/b-team-hq/vks-terminal-vcfa#readme) (VCF Automation), after 0.13.1 | Install the portal plugin with `plugin --toolbox-image registry.example.com/tools/my-toolbox@sha256:...`, and pass it on every later install of the plugin: one without it goes back to that release's default images. The one image serves the clusters of every Kubernetes minor version, and `--registry` does not move it. Up to 0.13.1 the page runs only the default images of its release |
+| [VKS Terminal](https://github.com/b-team-hq/vks-terminal-vcfa#readme) (VCF Automation), from 0.14.0 on | Install the portal plugin with `plugin --toolbox-image registry.example.com/tools/my-toolbox@sha256:...`, and pass it on every later install of the plugin: one without it goes back to that release's default images. The one image serves the clusters of every Kubernetes minor version, and `--registry` does not move it. Up to 0.13.1 the page runs only the default images of its release |
 
 Changing the image costs your users the toolboxes they have, with the files in them, so tell them
 first, as before an upgrade:
@@ -210,7 +210,7 @@ first, as before an upgrade:
   made with. It gets none of the user's session until the user recreates it, which deletes the
   files in it.
 
-VKS Terminal after 0.13.1 and VKS Terminal for vCenter after 0.6.0 read the contract number your
+VKS Terminal from 0.14.0 on and VKS Terminal for vCenter from 0.7.0 on read the contract number your
 image prints when a pod starts, and give no session to an image whose contract they do not know: the
 user sees a message for whoever manages VKS Terminal, and no terminal. That happens when the image
 keeps a newer contract than your VKS Terminal knows, or one it no longer does; `check-image` says
