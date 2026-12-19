@@ -37,7 +37,9 @@ make test        # every image
 make test-1.36   # one image
 ```
 
-Each test starts the image as the VKS Terminal page starts it: user 1000 without privileges, a
+Each test first checks the image against [the contract](../docs/contract.md) with
+[`../runtime/check-image`](../runtime/check-image), as any toolbox image can be. It then starts the
+image as the VKS Terminal page starts it: user 1000 without privileges, a
 read-only root filesystem, writable `/var/lib/vks-terminal`, `/home/toolbox` and `/tmp` only, no
 network, and the settings in [`tests/settings`](tests/settings) (neutral values and two test
 CAs). Once the image says `vks-terminal: ready`, its log must start with the

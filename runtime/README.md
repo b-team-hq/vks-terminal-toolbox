@@ -60,6 +60,21 @@ contract's number first, the one the image's label `vks-terminal.contract` carri
 image with the runtime in it works as a toolbox is the toolbox images' test
 ([`../image/tests`](../image/README.md#test-the-images)).
 
+## Check an image
+
+[`check-image`](check-image) checks that an image keeps [the contract](../docs/contract.md), with
+podman or docker (`ENGINE=docker`), without a cluster: the image's configuration, the lines it
+prints when it starts as a pod of each flavor of VKS Terminal starts it, the programs and what
+they need, the CA bundle and kubectl's context that `toolbox start` leaves, a login shell and an
+upload. It prints one line per check and exits 1 if one failed.
+
+```bash
+./check-image registry.example.com/tools/my-toolbox:1.0
+```
+
+The [toolbox images](../image/README.md) and the [examples](../examples/README.md) are checked
+with it.
+
 [`tests/idle`](tests/idle) tests how `toolbox start` ends an unused pod, with the binary alone and
 hours of a few seconds. It needs Linux with `unshare`, `nsenter` and dtach, as root or with user
 namespaces; CI runs it on the binary of the image it built.
@@ -68,6 +83,7 @@ namespaces; CI runs it on the binary of the image it built.
 
 | File | What it does |
 | --- | --- |
+| [`check-image`](check-image) | Checks any image against the contract |
 | [`Containerfile`](Containerfile) | The image, stage by stage |
 | [`files/`](files/) | Files the image carries as they are: the login shell's first lines |
 | [`Makefile`](Makefile) | Builds vks-terminal-auth, then the runtime; tests it |

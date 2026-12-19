@@ -8,6 +8,7 @@ A toolbox image holds kubectl, helm, k9s and the CLIs for VKS's add-ons on a chi
 one image per Kubernetes minor version. [docs/toolbox.md](docs/toolbox.md) says what is in an image,
 and why. [docs/contract.md](docs/contract.md) is the toolbox contract: what VKS Terminal runs and
 reads in a toolbox pod, whatever else the image holds.
+[`runtime/check-image`](runtime/check-image) checks any image against it.
 
 ## The parts
 
@@ -18,6 +19,7 @@ Each folder is one part, with a `README.md` and a `Makefile` that builds and tes
 | [auth/](auth/README.md) | vks-terminal-auth, which gives kubectl the user's identity, with `vks-terminal-shell` and `vks-terminal-files` | `make` | `make check` |
 | [runtime/](runtime/README.md) | The runtime: the programs that make an image a toolbox, `toolbox` (the pod's command) and `vks-terminal-kubeconfig` with auth's three, as an image to copy from | `make` | `make test` |
 | [image/](image/README.md) | The toolbox images: the runtime, on an operating system, with the CLIs | `make` | `make test` |
+| [examples/](examples/README.md) | Toolbox images on other bases, Photon OS and Red Hat's UBI: the runtime and kubectl, to start an image of your own from | `make` | `make test` |
 
 CI builds and tests the parts a pull request changes; merge once **CI result** is green.
 

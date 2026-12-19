@@ -56,7 +56,7 @@ jobs:
           }
           # VERSION, VKS Terminal's, is every part's.
           part auth 'auth/|VERSION$|LICENSE$|NOTICE$'
-          part runtime 'runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
+          part runtime 'runtime/|examples/|auth/|VERSION$|LICENSE$|NOTICE$'
           part image 'image/|runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
 
   # Before any build, and on every change: docs/toolbox.md is no part's, and a failure in "Changed
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The tests' scripts
-        run: shellcheck runtime/tests/run runtime/tests/idle
+        run: shellcheck runtime/check-image runtime/tests/run runtime/tests/idle
       # JOBS: the Go programs build side by side, on the runner's four CPUs.
       - name: Build vks-terminal-auth, then the runtime with it
         run: make -C runtime JOBS=4
@@ -123,10 +123,16 @@ jobs:
           podman cp "$container:/usr/local/bin/toolbox" "$RUNNER_TEMP/toolbox"
           podman rm "$container" >/dev/null
           sudo runtime/tests/idle "$RUNNER_TEMP/toolbox"
+      # Toolbox images on other bases, with the runtime just built: each keeps the contract.
+      - name: Build the examples and check them
+        run: |
+          runtime=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal-runtime:' | sort -V | tail -n 1)
+          make -C examples RUNTIME_IMAGE="$runtime"
+          make -k -C examples test
       - name: Summary
         run: |
           { echo "### vks-terminal-runtime"; echo '```'
-            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '/vks-terminal-runtime:'
+            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E '/vks-terminal-(runtime|example):'
             echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   image:
