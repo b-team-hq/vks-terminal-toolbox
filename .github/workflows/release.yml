@@ -252,8 +252,9 @@ jobs:
             publish "$REPOSITORY:$k-$VERSION" "$REPOSITORY:$k-$RELEASE"
             digests=$(jq -c --arg k "$k" --arg d "$digest" '. + {($k): $d}' <<<"$digests")
           done
+          # podman and skopeo keep the login in one file on the runner, so this logout is both's: a
+          # skopeo logout after it fails, with "not logged into ghcr.io".
           podman logout ghcr.io
-          skopeo logout ghcr.io
           echo "digests=$digests" | tee -a "$GITHUB_OUTPUT"
       # Every image this run pushed, by digest, also when the step above stopped part of the way:
       # what is pushed is attested in the same run, so that a later run finds it attested.
