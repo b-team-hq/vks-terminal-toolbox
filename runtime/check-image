@@ -100,7 +100,13 @@ line=''
 start() {
   stop
   line='(it did not start)'
-  container=$("$engine" run -d "${pod[@]}" "$@" "$image" 2>"$work/run") || { container=''; return 0; }
+  rm -f "$work/cid"
+  if ! container=$("$engine" run -d --cidfile "$work/cid" "${pod[@]}" "$@" "$image" 2>"$work/run"); then
+    # The engine made a container that it could not start: nothing to wait for.
+    container=$(cat "$work/cid" 2>/dev/null || true)
+    stop
+    return 0
+  fi
   local status=0
   line=$(timeout 60 grep -m1 -E '^vks-terminal: (ready|install failed)$' < <("$engine" logs -f "$container" 2>&1)) || status=$?
   case $status in
@@ -112,6 +118,19 @@ start() {
 log() { "$engine" logs "$container" 2>&1 | sed 's/^/      /'; }
 # inside COMMAND...: runs a command in the container, as VKS Terminal's exec does.
 inside() { "$engine" exec "$container" "$@"; }
+# contents FILE: a file in the container, read with bash alone: the contract names no cat.
+contents() {
+  inside bash -c 'while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; done < "$1"' bash "$1"
+}
+running() { [ -n "$container" ] && [ "$("$engine" inspect --format '{{.State.Running}}' "$container" 2>/dev/null)" = true ]; }
+# on_path PROGRAM: an exec finds the program by its name, as VKS Terminal's does. It runs the
+# program with no arguments and nothing to read, which does nothing with the ones the contract
+# names; an exec that finds no such program ends with 127, or 126 if it cannot run it.
+on_path() {
+  local status=0
+  timeout 20 "$engine" exec "$container" "$1" </dev/null >/dev/null 2>&1 || status=$?
+  [ "$status" != 126 ] && [ "$status" != 127 ]
+}
 
 echo "== $image, with $engine"
 "$engine" image inspect "$image" >/dev/null 2>&1 || "$engine" pull -q "$image" >/dev/null ||
@@ -149,12 +168,21 @@ esac
 
 echo "-- Started as VKS Terminal for VCF Automation starts it"
 start "${settings[@]}" "${volumes[@]}"
+ready=false
 if [ "$line" = 'vks-terminal: ready' ]; then
+  ready=true
   ok "it says vks-terminal: ready"
   first=$("$engine" logs "$container" 2>/dev/null | sed -n 1p)
   is "its first line is $first" "its first line on standard output is \"$first\", not \"vks-terminal: contract $label\"" \
     [ "$first" = "vks-terminal: contract $label" ]
+else
+  fail "it does not say vks-terminal: ready: $line. Its log:"
+  if [ -n "$container" ]; then log; else sed 's/^/      /' "$work/run"; fi
+fi
 
+# A toolbox stays up after either line, so its programs can be checked in one that failed to
+# install too: what is missing is often why.
+if running; then
   # The programs VKS Terminal runs, by their paths, and that they are one version.
   version=$(inside /usr/local/bin/vks-terminal-shell --version 2>/dev/null | sed -n 's/^vks-terminal-shell //p') || version=''
   is "vks-terminal-shell --version: $version" "/usr/local/bin/vks-terminal-shell --version does not print its version" \
@@ -168,21 +196,34 @@ if [ "$line" = 'vks-terminal: ready' ]; then
 
   # What they need on the PATH.
   for program in bash kubectl sh env base64 dirname mkdir mv rm; do
-    check "$program is on the PATH" inside sh -c 'command -v "$1"' sh "$program"
+    is "$program is on the PATH" "$program is not on the PATH" on_path "$program"
   done
-  if inside sh -c 'command -v dtach' >/dev/null 2>&1; then
+  if on_path dtach; then
     ok "dtach is on the PATH: a shell outlives its connection"
   else
     note "no dtach: a shell ends with its connection, and the page starts a new one each time"
   fi
+else
+  note "the container is not running, so its programs are not checked"
+fi
 
+if $ready; then
   # What toolbox start left: the CA bundle and kubectl's context.
-  bundle=$(inside cat /var/lib/vks-terminal/ca-certificates.crt 2>/dev/null) || bundle=''
-  if [ "$(grep -c 'BEGIN CERTIFICATE' <<<"$bundle")" -gt 1 ] &&
-    [ "$(tail -n "$(wc -l < "$work/settings/ca.crt")" <<<"$bundle")" = "$(cat "$work/settings/ca.crt")" ]; then
-    ok "the CA bundle is the image's public CAs, then the toolbox CA"
+  # The public CAs are the first of these files that holds a certificate, as toolbox start reads
+  # them. The bundle is that file, then the toolbox CA; some distributions end theirs with empty
+  # lines, which the comparison leaves out of both.
+  contents /var/lib/vks-terminal/ca-certificates.crt > "$work/bundle" 2>/dev/null || : > "$work/bundle"
+  from=''
+  for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem \
+    /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do
+    contents "$f" > "$work/public" 2>/dev/null || continue
+    if grep -q 'BEGIN CERTIFICATE' "$work/public"; then from=$f; break; fi
+  done
+  if [ -n "$from" ] && cat "$work/public" "$work/settings/ca.crt" | grep -v '^$' |
+    cmp -s - <(grep -v '^$' "$work/bundle"); then
+    ok "the CA bundle is the image's public CAs ($from), then the toolbox CA"
   else
-    fail "the CA bundle /var/lib/vks-terminal/ca-certificates.crt is not the image's public CAs, then the toolbox CA"
+    fail "the CA bundle /var/lib/vks-terminal/ca-certificates.crt is not the image's public CAs (${from:-none found}), then the toolbox CA"
   fi
   context=$(inside kubectl config current-context 2>&1 | sed -n 1p) || context=''
   is "kubectl's context is the settings' cluster" "kubectl config current-context says \"$context\", not portal:my-cluster" \
@@ -193,14 +234,11 @@ if [ "$line" = 'vks-terminal: ready' ]; then
   is "bash -l starts" "bash -l does not start, or fails in /etc/profile" [ "$got" = check-image-shell ]
   upload=$(printf '%s\n%s' '{"dir":"check-image","files":[{"name":"a.txt","size":5}]}' hello |
     "$engine" exec -i "$container" /usr/local/bin/vks-terminal-files put 2>&1) || true
-  if grep -qF '"done":true' <<<"$upload" && [ "$(inside sh -c 'cat "$HOME/check-image/a.txt"' 2>/dev/null)" = hello ]; then
+  if grep -qF '"done":true' <<<"$upload" && [ "$(contents /home/toolbox/check-image/a.txt 2>/dev/null)" = hello ]; then
     ok "vks-terminal-files put writes an upload into the home folder"
   else
     fail "vks-terminal-files put did not write an upload into the home folder: $(tr '\n' ' ' <<<"$upload")"
   fi
-else
-  fail "it does not say vks-terminal: ready: $line. Its log:"
-  if [ -n "$container" ]; then log; else sed 's/^/      /' "$work/run"; fi
 fi
 
 echo "-- Started as VKS Terminal for vCenter starts it (no settings)"

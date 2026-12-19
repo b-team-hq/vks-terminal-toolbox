@@ -167,7 +167,7 @@ token files itself, and deletes the pod when the user signs out.
 docker: its configuration, and then, started as each flavor of VKS Terminal starts a toolbox pod,
 the lines it prints, the programs, what they need and what `toolbox start` leaves. It reaches no
 cluster. [`examples/`](../examples/README.md) has toolbox images on Photon OS and on Red Hat's UBI
-that pass it.
+that pass it, and [build-your-own.md](build-your-own.md) is the guide to making one.
 
 ```bash
 runtime/check-image registry.example.com/tools/my-toolbox@sha256:...

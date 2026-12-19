@@ -77,7 +77,13 @@ upload. It prints one line per check and exits 1 if one failed.
 ```
 
 The [toolbox images](../image/README.md) and the [examples](../examples/README.md) are checked
-with it.
+with it, and [the guide to a toolbox image of your own](../docs/build-your-own.md) says what to do
+about each line it can print.
+
+[`tests/broken-images`](tests/broken-images) tests check-image itself. From an image that keeps
+the contract, it builds one image for each thing the contract asks for, without that thing, and
+expects check-image to fail each of them with a line that names it; an image without what the
+contract calls optional must still pass. CI runs it on the Photon OS example.
 
 ## Files
 
@@ -87,7 +93,7 @@ with it.
 | [`Containerfile`](Containerfile) | The image, stage by stage |
 | [`files/`](files/) | Files the image carries as they are: the login shell's first lines |
 | [`Makefile`](Makefile) | Builds vks-terminal-auth, then the runtime; tests it |
-| [`tests/`](tests/) | `run`, which tests the image, the list of its files, and `idle` |
+| [`tests/`](tests/) | `run`, which tests the image, the list of its files, `idle`, and `broken-images`, which tests `check-image` |
 | [`toolbox/`](toolbox/) | `toolbox`, in Go with no dependencies: `toolbox info` and `toolbox start` |
 | [`vks-terminal-kubeconfig/`](vks-terminal-kubeconfig/) | `vks-terminal-kubeconfig`, in Go with no dependencies |
 | [`../auth/cmd/vks-terminal-shell/`](../auth/cmd/vks-terminal-shell/main.go) | `vks-terminal-shell`, which the build checks and builds from `../auth` (the build context `auth-source`, which make passes) |

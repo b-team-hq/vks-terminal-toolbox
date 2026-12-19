@@ -1,0 +1,28 @@
+# A VKS Terminal toolbox made from a default one: everything VKS Terminal's own toolbox image
+# holds, and one more tool. This is the shortest way to a toolbox of your own, and the image keeps
+# the toolbox contract (../../docs/contract.md) because the image it starts from does: its label,
+# environment, user and command come with FROM.
+#
+# The default images have no package manager (they are chiselled Ubuntu: ../../image/README.md), so
+# a tool comes as a file: a static binary, or files copied from another image. For a tool that
+# needs its distribution's packages, start from ../photon or ../ubi instead.
+#
+# Build it with make default (../Makefile), or by hand:
+#   podman build --platform linux/amd64 -t my-toolbox .
+
+# The default toolbox image for your clusters' Kubernetes minor version, of the release your VKS
+# Terminal runs. Pin it by the digest its release lists.
+ARG BASE=ghcr.io/b-team-hq/vks-terminal/vks-terminal:1.36-0.14.0
+
+FROM ${BASE}
+# The tool: here kubectl-convert, kubectl's plugin that rewrites manifests for another API version,
+# checked against the digest its release publishes.
+ARG CONVERT_VERSION=v1.36.8
+ARG CONVERT_SHA256=c39ba75610862ff4b99ee741bfb536f6315b4a6f097562155e0230b041867bfd
+ADD --chmod=0755 https://dl.k8s.io/release/${CONVERT_VERSION}/bin/linux/amd64/kubectl-convert /usr/local/bin/kubectl-convert
+# The image's user is 1000, which cannot write outside its volumes: root records the tool's
+# version, where toolbox info reads the tools' versions, and the image goes back to user 1000.
+USER 0
+RUN echo "${CONVERT_SHA256}  /usr/local/bin/kubectl-convert" | sha256sum -c - \
+ && echo "${CONVERT_VERSION#v}" > /usr/local/share/vks-terminal/versions/kubectl-convert
+USER 1000:1000

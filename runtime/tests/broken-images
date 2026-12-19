@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# broken-images IMAGE: tests ../check-image itself. From IMAGE, a toolbox image that keeps the
+# contract (an example from ../../examples, or a default image), it builds one image for each thing
+# the contract asks for, with that one thing taken away, and checks that check-image fails each of
+# them with a line that names what is missing. It first checks that IMAGE itself passes, and last
+# that it still passes without what the contract calls optional.
+#
+# It builds and runs with podman or docker, the one check-image uses (ENGINE=docker to choose), and
+# removes the images it builds.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+image=${1:?usage: broken-images IMAGE}
+
+engine=${ENGINE:-}
+if [ -z "$engine" ]; then
+  if command -v podman >/dev/null; then engine=podman; else engine=docker; fi
+fi
+export ENGINE=$engine
+
+work=$(mktemp -d)
+built=()
+cleanup() {
+  [ ${#built[@]} -eq 0 ] || "$engine" image rm -f "${built[@]}" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+failed=0
+
+# broken NAME WANT: reads the Containerfile lines that break IMAGE from standard input, builds the
+# image, and expects check-image to fail it with a FAIL line, or a line of the log under one, that
+# matches the regular expression WANT.
+broken() {
+  local name=$1 want=$2 tag="localhost/check-image-broken:$1" status=0
+  mkdir "$work/$name"
+  { echo "FROM $image"; cat; } > "$work/$name/Containerfile"
+  if ! "$engine" build -q -t "$tag" -f "$work/$name/Containerfile" "$work/$name" > "$work/$name/build" 2>&1; then
+    echo "FAIL  $name: the image did not build"
+    sed 's/^/      /' "$work/$name/build"
+    failed=$((failed + 1))
+    return
+  fi
+  built+=("$tag")
+  "$here/../check-image" "$tag" > "$work/$name/out" 2>&1 || status=$?
+  # Its failures: the FAIL lines, and the lines of a log or an engine's message under one.
+  local failures found
+  failures=$(grep -E '^(FAIL|      )' "$work/$name/out" || true)
+  found=$(grep -E -- "$want" <<<"$failures" | sed -n 's/^ *//; 1p')
+  if [ "$status" -eq 1 ] && [ -n "$found" ]; then
+    echo "ok    $name: $found"
+  else
+    echo "FAIL  $name: check-image ended with $status, and no line of its failures matches $want:"
+    sed 's/^/      /' "$work/$name/out"
+    failed=$((failed + 1))
+  fi
+}
+
+# without PROGRAM [WANT]: IMAGE without one program, found on its PATH.
+without() {
+  broken "without-$1" "${2:-$1}" <<EOF
+USER 0
+RUN p=\$(command -v $1) && rm "\$p"
+USER 1000:1000
+EOF
+}
+
+echo "== check-image passes $image"
+if ! "$here/../check-image" "$image" > "$work/passes" 2>&1; then
+  cat "$work/passes"
+  echo "broken-images: $image does not keep the contract itself, so nothing is learned by breaking it" >&2
+  exit 1
+fi
+
+echo "== check-image fails $image with one thing taken away"
+# The programs VKS Terminal runs, at their paths. Without toolbox the container does not start, and
+# the engine's own message names it.
+without toolbox '/usr/local/bin/toolbox'
+without vks-terminal-shell '/usr/local/bin/vks-terminal-shell'
+without vks-terminal-files '/usr/local/bin/vks-terminal-files'
+without vks-terminal-auth '/usr/local/bin/vks-terminal-auth'
+without vks-terminal-kubeconfig '/usr/local/bin/vks-terminal-kubeconfig'
+# What they need on the PATH.
+for program in bash kubectl sh env base64 dirname mkdir mv rm; do
+  without "$program" "^FAIL  $program is not on the PATH"
+done
+# The image's configuration.
+broken other-label 'label vks-terminal.contract is "none"' <<'EOF'
+LABEL vks-terminal.contract="none"
+EOF
+broken other-command '^FAIL  CMD is ' <<'EOF'
+CMD ["/bin/bash"]
+EOF
+broken an-entrypoint '^FAIL  CMD is .* ENTRYPOINT ' <<'EOF'
+ENTRYPOINT ["/usr/local/bin/toolbox"]
+CMD ["start"]
+EOF
+broken root-user '^FAIL  USER is ' <<'EOF'
+USER 0
+EOF
+for variable in HOME KUBECONFIG SSL_CERT_FILE VKS_TERMINAL_ENV; do
+  broken "other-$variable" "^FAIL  ENV $variable is " <<EOF
+ENV $variable=/somewhere/else
+EOF
+done
+broken no-local-bin '^FAIL  ENV PATH is ' <<'EOF'
+ENV PATH=/usr/bin:/bin
+EOF
+# The distribution's public CAs.
+broken no-public-cas 'no public CAs' <<'EOF'
+USER 0
+RUN for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem \
+      /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do \
+      if [ -e "$f" ]; then : > "$f"; fi; done
+USER 1000:1000
+EOF
+
+echo "== check-image passes $image without what the contract does not ask for"
+# still_fine NAME: reads Containerfile lines from standard input, as broken does, and expects
+# check-image to pass the image they make.
+still_fine() {
+  local name=$1 tag="localhost/check-image-broken:$1"
+  mkdir "$work/$name"
+  { echo "FROM $image"; cat; } > "$work/$name/Containerfile"
+  if "$engine" build -q -t "$tag" -f "$work/$name/Containerfile" "$work/$name" > "$work/$name/out" 2>&1 &&
+    built+=("$tag") && "$here/../check-image" "$tag" > "$work/$name/out" 2>&1; then
+    echo "ok    $name"
+  else
+    echo "FAIL  $name: check-image should pass it"
+    sed 's/^/      /' "$work/$name/out"
+    failed=$((failed + 1))
+  fi
+}
+# No line for user 1000 in /etc/passwd or /etc/group, and no Kubernetes version to show.
+still_fine no-user-name <<'EOF'
+USER 0
+RUN for f in /etc/passwd /etc/group; do grep -v ':1000:' "$f" > "$f.new" || true; cat "$f.new" > "$f"; rm "$f.new"; done
+USER 1000:1000
+EOF
+still_fine no-kubernetes-version <<'EOF'
+ENV VKS_TERMINAL_KUBERNETES=
+EOF
+
+if [ "$failed" -eq 0 ]; then
+  echo "== check-image fails each broken image for what it lacks, and passes the others"
+else
+  echo "== check-image got $failed of these images wrong"
+  exit 1
+fi
