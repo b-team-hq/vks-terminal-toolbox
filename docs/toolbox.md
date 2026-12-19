@@ -271,4 +271,4 @@ keeps (`vks-terminal.contract`).
 
 What makes an image a toolbox is not its tools: it is the few programs, paths and lines that VKS
 Terminal runs and reads in a pod. [contract.md](contract.md) lists them, with a number that
-`toolbox start` prints first in the pod's log.
+`toolbox start` prints first.

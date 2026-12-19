@@ -15,7 +15,7 @@ they use that is not here, that is a fault in this page: please report it.
 
 The contract has a number, and this page describes contract **1**.
 
-- `toolbox start` prints it as the first line of the pod's log: `vks-terminal: contract 1`.
+- `toolbox start` prints it first, on standard output: `vks-terminal: contract 1`.
 - The image carries it as its label `vks-terminal.contract`.
 
 The number goes up by one when an image that kept the contract as it was might not keep it as it
@@ -74,7 +74,7 @@ two lines on standard output:
 
 | Line | Means |
 | --- | --- |
-| `vks-terminal: contract 1` | The first line, whatever follows: the contract the image keeps |
+| `vks-terminal: contract 1` | The first line on standard output, whatever follows: the contract the image keeps. A pod's log mixes standard output and standard error, so a line of standard error can come before it there: look for the line, as for the other two, not at the log's first line |
 | `vks-terminal: ready` | The pod can take terminals |
 | `vks-terminal: install failed` | It cannot. The lines before it, on standard error, say why, and VKS Terminal shows them |
 
