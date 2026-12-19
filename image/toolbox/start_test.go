@@ -40,6 +40,13 @@ func TestDispatch(t *testing.T) {
 	}
 }
 
+// What toolbox start prints first, as VKS Terminal reads it (docs/contract.md).
+func TestContractLine(t *testing.T) {
+	if got, want := contractLine(), "vks-terminal: contract 1"; got != want {
+		t.Errorf("contractLine() = %q, want %q", got, want)
+	}
+}
+
 // toolbox info --brief adds when the toolbox ends by itself, as toolbox start wrote it.
 func TestBriefIdle(t *testing.T) {
 	head := "VKS toolbox for my-cluster (vSphere Namespace my-namespace), Kubernetes 1.36\n" +

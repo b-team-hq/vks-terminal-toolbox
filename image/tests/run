@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # run IMAGE KUBERNETES: tests one VKS toolbox image, for Kubernetes minor version KUBERNETES (make test
 # runs it for each image). The image starts as a VKS Terminal pod starts it, with the settings in
-# settings/; once it says it is ready, goss checks it from inside (goss.yaml). It then starts without
+# settings/; once it says it is ready, its log must start with the toolbox contract its label names
+# (../../docs/contract.md), and goss checks it from inside (goss.yaml). It then starts without
 # its writable volumes, and with settings whose cluster CA is not a certificate (bad-settings/), and
 # must say each time that it failed.
 set -euo pipefail
@@ -27,7 +28,7 @@ main() {
   local failed=0
   echo "== $image"
   start "$image" "${settings[@]}" "${volumes[@]}" "${tests[@]}"
-  if [ "$line" != "vks-terminal: ready" ] || ! check; then
+  if [ "$line" != "vks-terminal: ready" ] || ! contract || ! check; then
     echo "-- $image is not ready, or fails its tests. Its log:"
     podman logs "$container" 2>&1
     failed=1
@@ -55,6 +56,17 @@ start() {
   local ends='^vks-terminal: (ready|install failed)$'
   container=$(podman run -d "${pod[@]}" "${@:2}" "$1")
   line=$(grep -m1 -E "$ends" < <(podman logs -f "$container" 2>&1)) || line="(it ended without one)"
+}
+
+# contract: the first line of the container's log is the toolbox contract the image's label names.
+contract() {
+  local label first
+  label=$(podman image inspect --format '{{index .Config.Labels "vks-terminal.contract"}}' "$image")
+  first=$(podman logs "$container" 2>&1 | head -n 1)
+  if [[ ! $label =~ ^[1-9][0-9]*$ ]] || [ "$first" != "vks-terminal: contract $label" ]; then
+    echo "-- $image: its log starts with \"$first\", and its label vks-terminal.contract is \"$label\""
+    return 1
+  fi
 }
 
 # check: runs the goss tests in the container, for the image's Kubernetes version.

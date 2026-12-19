@@ -19,8 +19,9 @@ import (
 )
 
 // starter is toolbox start: the toolbox container's command (PID 1). Everything is in the image
-// already, so it only prepares what the pod needs, prints "vks-terminal: ready", which the VKS
-// Terminal page waits for, and stays up for kubectl exec. If a step fails, it prints why and
+// already, so it only says which toolbox contract the image keeps ("vks-terminal: contract 1"),
+// prepares what the pod needs, prints "vks-terminal: ready", which the VKS Terminal page waits
+// for, and stays up for kubectl exec. If a step fails, it prints why and
 // "vks-terminal: install failed" instead, so that the page shows the failure rather than a
 // terminal that cannot work. The root filesystem may be read-only: the pod mounts writable volumes
 // at /var/lib/vks-terminal, /home/toolbox and /tmp.
@@ -98,6 +99,8 @@ func (s *starter) start() int {
 		<-s.stop
 		os.Exit(0)
 	}()
+	// First, whatever follows: VKS Terminal reads it with the line that ends the start.
+	fmt.Fprintln(s.stdout, contractLine())
 	if err := s.checkVolumes(); err != nil {
 		return s.fail(fmt.Sprintf("%s, %s and /tmp must be writable (the pod mounts emptyDir volumes there)", s.state, s.home))
 	}
@@ -110,6 +113,11 @@ func (s *starter) start() int {
 	}
 	fmt.Fprintln(s.stdout, "vks-terminal: ready")
 	return s.stay()
+}
+
+// contractLine is the first line toolbox start prints: the toolbox contract this toolbox keeps.
+func contractLine() string {
+	return fmt.Sprintf("vks-terminal: contract %d", contract)
 }
 
 // fail says why the start failed, that it failed, and stays up, so that the page can read the log
