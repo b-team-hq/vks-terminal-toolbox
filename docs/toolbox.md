@@ -88,9 +88,9 @@ clis:
 | --- | --- |
 | `vksTerminal` | VKS Terminal's version |
 | `kubernetes` | The Kubernetes minor version the image is for |
-| `cluster` | In a VKS Terminal pod, the VKS cluster: its `name`, `vSphereNamespace`, `organization` and `project`. Elsewhere `null`. |
+| `cluster` | In a VKS Terminal pod (VCF Automation), the VKS cluster: its `name`, `vSphereNamespace`, `organization` and `project`. Elsewhere `null`, also in a VKS Terminal for vCenter pod, which is not made for one cluster. |
 | `kubectl.currentContext` | kubectl's current context |
-| `kubectl.contexts` | Each of kubectl's contexts: its `name`, its API `server`, and what it `reaches`: `cluster` (the VKS cluster), `vSphereNamespace` (its vSphere Namespace, through VCF Automation) or `other` |
+| `kubectl.contexts` | Each of kubectl's contexts: its `name`, its API `server`, and what it `reaches`: `cluster` (the VKS cluster), `vSphereNamespace` (its vSphere Namespace, through VCF Automation) or `other`. Where `cluster` is `null`, every context is `other` |
 | `clis.kubernetes` | The CLIs that follow the cluster's Kubernetes version, each with its version |
 | `clis.addOns` | The CLIs for VKS's add-ons |
 | `clis.tools` | Every other tool, vks-terminal-auth, git, jq, ssh and vi included |
