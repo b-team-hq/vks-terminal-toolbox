@@ -29,7 +29,40 @@ minor version, such as `vks-terminal:1.36-0.14.0`, and every program in the imag
 The images are published at `ghcr.io/b-team-hq/vks-terminal/vks-terminal`, and vks-terminal-auth at
 `ghcr.io/b-team-hq/vks-terminal/vks-terminal-auth`. Up to 0.13.1 they are the work of
 [VKS Terminal's releases](https://github.com/b-team-hq/vks-terminal-vcfa/releases), which built them
-from these folders when they were part of that repository. This repository does not release yet.
+from these folders when they were part of that repository. From 0.14.0 on they are this
+repository's.
+
+A release is one tag, `v<version>`, on a commit in `main`. GitHub Actions builds and tests
+vks-terminal-auth and every image, publishes them, and makes the GitHub release last. A version is
+released once, and a published tag never moves: a run that finds a tag in the registry leaves it as
+it is.
+
+1. In a pull request, raise [VERSION](VERSION). Merge it once **CI result** is green.
+2. To try the release first, tag a candidate, `v<version>-rc.1` (then `-rc.2`, and so on). It is
+   built and published exactly as the release is, as `vks-terminal:<minor>-<version>-rc.1`, and
+   its GitHub release is marked a pre-release. The programs in it report `<version>`.
+3. Tag `main` and push the tag:
+
+   ```bash
+   git fetch origin
+   git tag "v$(cat VERSION)" origin/main
+   git push origin "v$(cat VERSION)"
+   ```
+
+4. Watch the **Release** workflow. Its first job waits for the reviewer of the GitHub environment
+   `release`, if one is set. If a run fails for a reason outside the code, such as a registry
+   outage, run it again with **Re-run failed jobs**. A fault in the code needs a new version.
+
+The GitHub release holds vks-terminal-auth's archive, `SHA256SUMS` and `toolbox-images.json`: the
+release's name and the digest of every image.
+[VKS Terminal](https://github.com/b-team-hq/vks-terminal-vcfa) pins a toolbox by putting that file
+at its root, and [VKS Terminal for vCenter](https://github.com/b-team-hq/vks-terminal-vcenter) names
+one image by its digest. Neither starts an image by its tag, so a release reaches users only when
+those repositories take it up.
+
+`gh attestation verify oci://IMAGE@DIGEST --repo b-team-hq/vks-terminal-toolbox` shows that this
+repository's release workflow published an image; for an image up to 0.13.1, name
+`b-team-hq/vks-terminal-vcfa`.
 
 ## Where this came from
 
