@@ -65,8 +65,8 @@ returns to it, ending the shell's other clients and making it redraw at ROWS by 
 ([how](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md#the-shell)). USER is `[a-z0-9._-]`, not starting with `.` or `-`,
 at most 64 characters; the size is kept between 2 by 10 and 1000 by 1000. It exits 2 for a usage
 error and 1 if it could not start the shell; otherwise it becomes dtach. `--version` prints its
-version, which the page asks to tell whether a toolbox has it. The toolbox image builds it
-(`image/Containerfile`, stage `shell`); it is not in the vks-terminal-auth archive or image.
+version, which the page asks to tell whether a toolbox has it. The runtime's build makes it
+(`runtime/Containerfile`, stage `shell`); it is not in the vks-terminal-auth archive or image.
 
 ## vks-terminal-files
 
@@ -76,7 +76,7 @@ output for each step ([the protocol](https://github.com/b-team-hq/vks-terminal-v
 `os.Root` on `$HOME`, checks that the upload fits (free space and the home folder's 2 GiB limit)
 before the first byte, and replaces a file only when the header says so. It exits 1 when it
 refuses or fails, 2 for a usage error. `--version` prints its version, which the page asks to tell
-whether a toolbox has it. The toolbox image builds it (`image/Containerfile`, stage `files`).
+whether a toolbox has it. The runtime's build makes it (`runtime/Containerfile`, stage `files`).
 
 ## Files it reads and writes
 
