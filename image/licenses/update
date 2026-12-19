@@ -107,7 +107,7 @@ fetch() {
   mkdir -p "$dir"
   for f in $files; do
     url=https://raw.githubusercontent.com/$2/$3/$f
-    code=$(curl -sSL --retry 3 -o "$dir/$f" -w '%{http_code}' "$url") || die "$url: $code"
+    code=$(curl -sSL --retry 3 --retry-all-errors -o "$dir/$f" -w '%{http_code}' "$url") || die "$url: $code"
     case $code in
       200) n=$((n + 1)) ;;
       404) rm -f "$dir/$f" ;;
