@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -35,14 +36,14 @@ import (
 // user) and the jobs a user leaves running (nohup, &), and exits 0 at once on SIGTERM or SIGINT,
 // when the pod is deleted.
 type starter struct {
-	state     string // the state volume, /var/lib/vks-terminal
-	home      string // the user's home, a volume
-	tmp       string // /tmp, a volume
-	settings  string // a VKS Terminal pod's settings; ca.crt and toolbox-idle.env are next to it
-	systemCAs string // the image's public CAs
-	auth      string // vks-terminal-auth
-	proc      string // the pod's /proc
-	self      int    // this process's PID: 1
+	state     string   // the state volume, /var/lib/vks-terminal
+	home      string   // the user's home, a volume
+	tmp       string   // /tmp, a volume
+	settings  string   // a VKS Terminal pod's settings; ca.crt and toolbox-idle.env are next to it
+	systemCAs []string // where the image's public CAs may be: the first file found is used
+	auth      string   // vks-terminal-auth
+	proc      string   // the pod's /proc
+	self      int      // this process's PID: 1
 	hour      time.Duration
 	poll      time.Duration // between two looks at the pod
 	stdout    io.Writer
@@ -69,7 +70,7 @@ func defaultStarter() *starter {
 		home:      home,
 		tmp:       "/tmp",
 		settings:  settings,
-		systemCAs: "/etc/ssl/certs/ca-certificates.crt",
+		systemCAs: systemCAs,
 		auth:      "/usr/local/bin/vks-terminal-auth",
 		proc:      "/proc",
 		self:      os.Getpid(),
@@ -81,6 +82,17 @@ func defaultStarter() *starter {
 		stop:     stop,
 		children: children,
 	}
+}
+
+// systemCAs is where Linux distributions keep their public CAs as one PEM file, in the order Go's
+// crypto/x509 looks for it: a toolbox image has one of them, whatever it is built on.
+var systemCAs = []string{
+	"/etc/ssl/certs/ca-certificates.crt",                // Debian, Ubuntu
+	"/etc/pki/tls/certs/ca-bundle.crt",                  // Photon OS, Fedora, RHEL and UBI
+	"/etc/ssl/ca-bundle.pem",                            // openSUSE
+	"/etc/pki/tls/cacert.pem",                           // OpenELEC
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // RHEL and UBI, CentOS
+	"/etc/ssl/cert.pem",                                 // Alpine Linux
 }
 
 // seconds reads a number of seconds, such as 2 or 0.5; anything else is FALLBACK.
@@ -105,6 +117,9 @@ func (s *starter) start() int {
 		return s.fail(fmt.Sprintf("%s, %s and /tmp must be writable (the pod mounts emptyDir volumes there)", s.state, s.home))
 	}
 	if err := s.writeCABundle(); err != nil {
+		if errors.Is(err, errNoSystemCAs) {
+			return s.fail(fmt.Sprintf("the image has no public CAs: none of %s is a file with certificates in it", strings.Join(s.systemCAs, ", ")))
+		}
 		return s.fail(fmt.Sprintf("could not write the CA bundle %s (is ca.crt next to the settings a PEM certificate?)",
 			filepath.Join(s.state, "ca-certificates.crt")))
 	}
@@ -148,13 +163,31 @@ func (s *starter) checkVolumes() error {
 	return os.Remove(probe)
 }
 
+// errNoSystemCAs: the image has its public CAs in none of the places toolbox start looks.
+var errNoSystemCAs = errors.New("no public CAs")
+
+// readSystemCAs reads the image's public CAs: the first of s.systemCAs that is a file with a
+// certificate in it.
+func (s *starter) readSystemCAs() ([]byte, error) {
+	for _, path := range s.systemCAs {
+		if pem, err := os.ReadFile(path); err == nil && bytes.Contains(pem, []byte("-----BEGIN CERTIFICATE-----")) {
+			return pem, nil
+		}
+	}
+	return nil, errNoSystemCAs
+}
+
 // writeCABundle writes the CA bundle every Go CLI uses (SSL_CERT_FILE): the image's public CAs,
 // plus the toolbox CA (ca.crt next to the settings) when the pod has one, which must be a PEM
 // certificate.
 func (s *starter) writeCABundle() error {
-	bundle, err := os.ReadFile(s.systemCAs)
+	bundle, err := s.readSystemCAs()
 	if err != nil {
 		return err
+	}
+	// The toolbox CA starts on a line of its own, whatever the image's file ends with.
+	if len(bundle) > 0 && bundle[len(bundle)-1] != '\n' {
+		bundle = append(bundle, '\n')
 	}
 	ca := filepath.Join(filepath.Dir(s.settings), "ca.crt")
 	if fi, err := os.Stat(ca); err == nil && fi.Size() > 0 {

@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -254,7 +255,7 @@ func startIn(t *testing.T) *starter {
 		home:      filepath.Join(dir, "home"),
 		tmp:       filepath.Join(dir, "tmp"),
 		settings:  filepath.Join(dir, "settings", "vks-terminal.env"),
-		systemCAs: system,
+		systemCAs: []string{filepath.Join(dir, "certs", "none.crt"), system, filepath.Join(dir, "certs", "later.crt")},
 	}
 }
 
@@ -286,7 +287,7 @@ func TestCheckVolumes(t *testing.T) {
 }
 
 func TestWriteCABundle(t *testing.T) {
-	system, _ := os.ReadFile(startIn(t).systemCAs)
+	system, _ := os.ReadFile(startIn(t).systemCAs[1])
 	toolboxCA := "-----BEGIN CERTIFICATE-----\ntoolbox\n-----END CERTIFICATE-----\n"
 	for _, c := range []struct {
 		name string
@@ -311,6 +312,59 @@ func TestWriteCABundle(t *testing.T) {
 			t.Errorf("%s: no error", c.name)
 		case c.want != "" && (err != nil || string(got) != c.want):
 			t.Errorf("%s: %v, bundle:\n%s", c.name, err, got)
+		}
+	}
+}
+
+// The public CAs are the first of the known files that holds a certificate: a missing file, an
+// empty one and one that is not PEM are passed over, and with none the start says so.
+func TestReadSystemCAs(t *testing.T) {
+	pem := func(name string) string {
+		return "-----BEGIN CERTIFICATE-----\n" + name + "\n-----END CERTIFICATE-----"
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string // by place in systemCAs
+		want  string            // "" for errNoSystemCAs
+	}{
+		{"the first file", map[string]string{"0": pem("first"), "1": pem("second")}, pem("first")},
+		{"a later file", map[string]string{"2": pem("third")}, pem("third")},
+		{"past an empty file and one that is not PEM", map[string]string{"0": "", "1": "text\n", "2": pem("third")}, pem("third")},
+		{"no file", nil, ""},
+		{"no certificate in any", map[string]string{"0": "", "1": "text\n"}, ""},
+	} {
+		s := startIn(t)
+		dir := filepath.Dir(s.systemCAs[0])
+		s.systemCAs = []string{filepath.Join(dir, "0"), filepath.Join(dir, "1"), filepath.Join(dir, "2")}
+		for name, content := range c.files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := s.readSystemCAs()
+		switch {
+		case c.want == "" && !errors.Is(err, errNoSystemCAs):
+			t.Errorf("%s: %v, want errNoSystemCAs", c.name, err)
+		case c.want != "" && (err != nil || string(got) != c.want):
+			t.Errorf("%s: %v, CAs:\n%s", c.name, err, got)
+		}
+		if c.want == "" {
+			if err := s.writeCABundle(); !errors.Is(err, errNoSystemCAs) {
+				t.Errorf("%s: writeCABundle: %v, want errNoSystemCAs", c.name, err)
+			}
+			continue
+		}
+		// A file that does not end with a newline: the toolbox CA still starts on its own line.
+		toolboxCA := pem("toolbox") + "\n"
+		if err := os.WriteFile(filepath.Join(filepath.Dir(s.settings), "ca.crt"), []byte(toolboxCA), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.writeCABundle(); err != nil {
+			t.Fatalf("%s: writeCABundle: %v", c.name, err)
+		}
+		bundle, _ := os.ReadFile(filepath.Join(s.state, "ca-certificates.crt"))
+		if want := c.want + "\n" + toolboxCA; string(bundle) != want {
+			t.Errorf("%s: the bundle is\n%s\nwant\n%s", c.name, bundle, want)
 		}
 	}
 }

@@ -3,7 +3,9 @@
 #
 #   make                build the VKS Terminal runtime (../runtime, which builds vks-terminal-auth,
 #                       ../auth, first), then every image with it
-#   make test           start each image as a VKS Terminal pod starts it, and check it (tests/run)
+#   make test           check that each image keeps the toolbox contract (../runtime/check-image),
+#                       then start it as a VKS Terminal pod starts it and check what it holds
+#                       (tests/run)
 #   make 1.36           build one image; make test-1.36 tests it
 #
 # Variables, on the command line or in the environment:
@@ -52,4 +54,5 @@ $(BUILDS): $(RUNTIME)
 	  -t $(REPOSITORY):$@-$(VERSION) .
 
 $(TESTS): test-%:
+	../runtime/check-image $(REPOSITORY):$*-$(VERSION)
 	tests/run $(REPOSITORY):$*-$(VERSION) $*

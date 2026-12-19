@@ -56,8 +56,8 @@ jobs:
           }
           # VERSION, VKS Terminal's, is every part's.
           part auth 'auth/|VERSION$|LICENSE$|NOTICE$'
-          part runtime 'runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
-          part image 'image/|runtime/|auth/|VERSION$|LICENSE$|NOTICE$'
+          part runtime 'runtime/|examples/|auth/|VERSION$|LICENSE$|NOTICE$'
+          part image 'image/|runtime/|examples/default/|auth/|VERSION$|LICENSE$|NOTICE$'
 
   # Before any build, and on every change: docs/toolbox.md is no part's, and a failure in "Changed
   # parts" would skip every other job.
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The tests' scripts
-        run: shellcheck runtime/tests/run runtime/tests/idle
+        run: shellcheck runtime/check-image runtime/tests/run runtime/tests/idle runtime/tests/broken-images
       # JOBS: the Go programs build side by side, on the runner's four CPUs.
       - name: Build vks-terminal-auth, then the runtime with it
         run: make -C runtime JOBS=4
@@ -123,10 +123,20 @@ jobs:
           podman cp "$container:/usr/local/bin/toolbox" "$RUNNER_TEMP/toolbox"
           podman rm "$container" >/dev/null
           sudo runtime/tests/idle "$RUNNER_TEMP/toolbox"
+      # Toolbox images on other bases, with the runtime just built: each keeps the contract.
+      - name: Build the examples and check them
+        run: |
+          runtime=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal-runtime:' | sort -V | tail -n 1)
+          make -C examples RUNTIME_IMAGE="$runtime"
+          make -k -C examples test
+      # check-image itself: it fails an example with one thing the contract asks for taken away,
+      # each time for that thing, and passes it without what the contract calls optional.
+      - name: Test check-image on broken images
+        run: runtime/tests/broken-images "vks-terminal-example:photon-$(cat VERSION)"
       - name: Summary
         run: |
           { echo "### vks-terminal-runtime"; echo '```'
-            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '/vks-terminal-runtime:'
+            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep -E '/vks-terminal-(runtime|example):'
             echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   image:
@@ -158,6 +168,12 @@ jobs:
       # -k: an image that fails its tests does not keep the others from theirs.
       - name: Test the images
         run: make -k -C image test
+      # The guide's first way to a toolbox of one's own: a default image with one more tool.
+      - name: Build the example on a default image and check it
+        run: |
+          image=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal:' | sort -V | tail -n 1)
+          make -C examples default DEFAULT_IMAGE="$image"
+          make -C examples test-default
       - name: Summary
         run: |
           { echo "### vks-terminal images"; echo '```'
