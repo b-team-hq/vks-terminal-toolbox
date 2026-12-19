@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/kubectl"
-	"github.com/b-team-hq/vks-terminal-vcfa/auth/internal/settings"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/kubectl"
+	"github.com/b-team-hq/vks-terminal-toolbox/auth/internal/settings"
 )
 
 // status says how long the saved portal session and the cached cluster credential are valid,
