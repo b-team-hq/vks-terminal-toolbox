@@ -84,6 +84,11 @@ repository's release workflow published an image; for an image up to 0.13.1, nam
 came here with their history. In a commit from before this repository began, a pull request number
 such as #57 is one of vks-terminal-vcfa's.
 
+## Security
+
+[docs/security.md](docs/security.md) says what the build of an image checks, what guards a release,
+how to tell that an image is one of this repository's, and how to scan one.
+
 ## Licence
 
 Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). The licences of what an image holds are

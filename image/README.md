@@ -136,7 +136,7 @@ of `clis/all/aqua.yaml`, [which versions](../docs/toolbox.md#which-versions), an
 | [`Containerfile`](Containerfile) | The image, stage by stage |
 | [`licenses/`](licenses/) | Each CLI's licence and notice files, and [`update`](licenses/update), which takes them from each CLI's project at the version the sets name (`update --check` compares only) |
 | [`Makefile`](Makefile) | Builds the runtime, then the images; tests the images |
-| [`os/dpkg-status`](os/dpkg-status) | Writes the dpkg records scanners read ([scanning](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/security.md#scanning-the-image)) |
+| [`os/dpkg-status`](os/dpkg-status) | Writes the dpkg records scanners read ([scanning](../docs/security.md#scanning-the-image)) |
 | [`os/slices/`](os/slices/) | The Chisel slices for bash-completion and dtach |
 | [`overlay/`](overlay/) | Files the image carries as they are: the login shell's setup (the runtime adds its own lines, [`vks-terminal.sh`](../runtime/files/etc/profile.d/vks-terminal.sh)), and `THIRD-PARTY`, which says where every part's licence is |
 | [`tests/`](tests/) | The goss tests, the pod's settings for them, `run`, which tests one image, and `check-clis`, which checks the sets against `clis.yaml`, `licenses/update` and [the guide](../docs/toolbox.md) without building (with its tests, `check_clis_test.py`) |
