@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the container's shell expands these, not this one
 # check-image IMAGE: checks that a container image keeps the toolbox contract (../docs/contract.md),
 # so that VKS Terminal can run it as a toolbox, whatever it is built on and whatever tools it holds.
 # It looks at the image's configuration, starts the image the way each flavor of VKS Terminal starts

@@ -60,6 +60,10 @@ contract's number first, the one the image's label `vks-terminal.contract` carri
 image with the runtime in it works as a toolbox is the toolbox images' test
 ([`../image/tests`](../image/README.md#test-the-images)).
 
+[`tests/idle`](tests/idle) tests how `toolbox start` ends an unused pod, with the binary alone and
+hours of a few seconds. It needs Linux with `unshare`, `nsenter` and dtach, as root or with user
+namespaces; CI runs it on the binary of the image it built.
+
 ## Check an image
 
 [`check-image`](check-image) checks that an image keeps [the contract](../docs/contract.md), with
@@ -74,10 +78,6 @@ upload. It prints one line per check and exits 1 if one failed.
 
 The [toolbox images](../image/README.md) and the [examples](../examples/README.md) are checked
 with it.
-
-[`tests/idle`](tests/idle) tests how `toolbox start` ends an unused pod, with the binary alone and
-hours of a few seconds. It needs Linux with `unshare`, `nsenter` and dtach, as root or with user
-namespaces; CI runs it on the binary of the image it built.
 
 ## Files
 
