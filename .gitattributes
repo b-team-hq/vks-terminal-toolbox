@@ -1,0 +1,9 @@
+# Text files are stored and checked out with LF line endings on every platform: the scripts run
+# in bash (macOS, Linux, WSL), which fails on CRLF, whatever core.autocrlf says.
+* text=auto eol=lf
+
+# Never converted.
+*.gif binary
+*.gz  binary
+*.png binary
+*.zip binary

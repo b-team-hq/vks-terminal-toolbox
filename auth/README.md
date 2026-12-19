@@ -7,8 +7,8 @@ library only.
 This module also holds [`vks-terminal-shell`](#vks-terminal-shell) and
 [`vks-terminal-files`](#vks-terminal-files), which handle no credentials: the command that starts
 the user's shell, and the one that writes the files the user uploads. It is here because `release` shares its code for the
-shell ([`internal/dtach`](internal/dtach/)). It has VKS Terminal's version ([`../VERSION`](../VERSION)), and the toolbox images
-build it from this folder. [../docs/architecture.md](../docs/architecture.md#the-session-token) explains how it works.
+shell ([`internal/dtach`](internal/dtach/)). It has the toolbox's version ([`../VERSION`](../VERSION)), and the toolbox images
+build it from this folder. [VKS Terminal's architecture.md](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md#the-session-token) explains how it works.
 
 ## Before you start
 
@@ -43,8 +43,7 @@ The build is reproducible: the same source and Go image give the same binary, ar
 
 ## Release it
 
-A [VKS Terminal release](../README.md#release-a-version) checks, builds and publishes it, with every
-other part.
+A [release](../README.md#releases) checks, builds and publishes it, with the toolbox images.
 
 ## Commands
 
@@ -63,7 +62,7 @@ other part.
 `vks-terminal-shell USER ROWS COLS` is the command of every terminal connection, in both flavors
 of VKS Terminal: it starts USER's `bash -l` under dtach (socket `/tmp/vks-terminal/USER`), or
 returns to it, ending the shell's other clients and making it redraw at ROWS by COLS
-([how](../docs/architecture.md#the-shell)). USER is `[a-z0-9._-]`, not starting with `.` or `-`,
+([how](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md#the-shell)). USER is `[a-z0-9._-]`, not starting with `.` or `-`,
 at most 64 characters; the size is kept between 2 by 10 and 1000 by 1000. It exits 2 for a usage
 error and 1 if it could not start the shell; otherwise it becomes dtach. `--version` prints its
 version, which the page asks to tell whether a toolbox has it. The toolbox image builds it
@@ -73,7 +72,7 @@ version, which the page asks to tell whether a toolbox has it. The toolbox image
 
 `vks-terminal-files put` writes the files a user uploads from the page (either flavor) into their
 home folder: a JSON header line, then the files' bytes, on standard input; a JSON line on standard
-output for each step ([the protocol](../docs/architecture.md#uploads)). It writes only through an
+output for each step ([the protocol](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md#uploads)). It writes only through an
 `os.Root` on `$HOME`, checks that the upload fits (free space and the home folder's 2 GiB limit)
 before the first byte, and replaces a file only when the header says so. It exits 1 when it
 refuses or fails, 2 for a usage error. `--version` prints its version, which the page asks to tell
@@ -83,7 +82,7 @@ whether a toolbox has it. The toolbox image builds it (`image/Containerfile`, st
 
 | File | Default | Changed with |
 | --- | --- | --- |
-| The pod's settings, written by the page ([the keys](../docs/architecture.md#what-the-page-and-the-image-expect-of-each-other)) | `/opt/vks-terminal/vks-terminal.env` | `$VKS_TERMINAL_ENV` |
+| The pod's settings, written by the page ([the keys](https://github.com/b-team-hq/vks-terminal-vcfa/blob/main/docs/architecture.md#what-the-page-and-the-image-expect-of-each-other)) | `/opt/vks-terminal/vks-terminal.env` | `$VKS_TERMINAL_ENV` |
 | The cluster's CA | `cluster-ca.crt` next to the settings | |
 | The state: `portal-token`, `portal-attachment`, `cluster-credential.json` (mode 600) | `/var/lib/vks-terminal` | `$VKS_TERMINAL_STATE` |
 | The kubeconfig `setup` writes (mode 600) | The file `kubectl config` would write | `$KUBECONFIG` |

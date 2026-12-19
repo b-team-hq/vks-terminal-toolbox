@@ -1,0 +1,155 @@
+# CI: builds and tests the parts of the toolbox a push or pull request changes, on GitHub's runners.
+# It publishes nothing: its token can only read the repository, and it logs in to no registry.
+# A change to this file, or a run by hand, tests every part. "CI result" sums up the run in one check.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # A merge queue on main, if the repository has one, runs this for each pull request it is about
+  # to merge, on top of the ones ahead of it.
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    name: Changed parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      auth: ${{ steps.parts.outputs.auth }}
+      image: ${{ steps.parts.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: parts
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            changed=all
+          else
+            changed=$(git diff --name-only "$BASE" HEAD)
+          fi
+          echo "Changed: $changed"
+          # part NAME PATHS: whether the change touches PATHS (an extended regular expression) or this file.
+          part() {
+            local v=false
+            if [ "$changed" = all ] || grep -qE "^(\.github/workflows/ci\.yml\$|$2)" <<<"$changed"; then v=true; fi
+            echo "$1=$v" | tee -a "$GITHUB_OUTPUT"
+          }
+          # VERSION, VKS Terminal's, is every part's.
+          part auth 'auth/|VERSION$|LICENSE$|NOTICE$'
+          part image 'image/|auth/|VERSION$|LICENSE$|NOTICE$'
+
+  # Before any build, and on every change: docs/toolbox.md is no part's, and a failure in "Changed
+  # parts" would skip every other job.
+  clis:
+    name: clis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every CLI has its test and its line in the guide, and fits its Kubernetes version
+        run: |
+          image/tests/check-clis
+          python3 image/tests/check_clis_test.py
+
+  auth:
+    name: auth
+    needs: changes
+    if: needs.changes.outputs.auth == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check (gofmt, vet, tests) and build vks-terminal-auth
+        run: make -C auth
+      # The tests that start real shells, which the Go image cannot (it has no dtach): with Ubuntu
+      # 24.04's dtach, the toolbox image's.
+      - name: vks-terminal-shell with real shells
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends dtach
+          make -C auth check-shell DTACH=/usr/bin/dtach
+      - name: Summary
+        run: |
+          { echo '### vks-terminal-auth'; echo '```'; cat auth/dist/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: image
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # The build stores every CLI set twice over (aqua's downloads and its copies). It ran out of
+      # room on a runner with 13 GB free and fits in 39 GB, so a runner with less than 40 GB free
+      # first loses the preinstalled SDKs this job never uses, which takes two minutes or more.
+      - name: Make room on the runner, if it has little
+        run: |
+          df -h /
+          free=$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)
+          if [ "$free" -lt 40 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+            df -h /
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the CLIs' licence files against their projects
+        run: image/licenses/update --check
+      # JOBS: the stages that do not need each other build side by side, on the runner's four CPUs.
+      - name: Build vks-terminal-auth, then the images with it
+        run: make -C image JOBS=4
+      # -k: an image that fails its tests does not keep the others from theirs.
+      - name: Test the images
+        run: make -k -C image test
+      # toolbox start, the pods' command, as an image has it: how it ends an unused toolbox.
+      - name: Test how toolbox start ends an unused toolbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q dtach
+          shellcheck image/tests/idle
+          image=$(podman image ls --format '{{.Repository}}:{{.Tag}}' | grep '/vks-terminal:' | sort -V | tail -n 1)
+          container=$(podman create "$image")
+          podman cp "$container:/usr/local/bin/toolbox" "$RUNNER_TEMP/toolbox"
+          podman rm "$container" >/dev/null
+          sudo image/tests/idle "$RUNNER_TEMP/toolbox"
+      - name: Summary
+        run: |
+          { echo "### vks-terminal images"; echo '```'
+            podman image ls --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}' | grep '/vks-terminal:' | sort -V
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  result:
+    name: CI result
+    needs: [changes, clis, auth, image]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Jobs: $RESULTS"
+          for r in $RESULTS; do
+            case $r in success | skipped) ;; *) exit 1 ;; esac
+          done

@@ -1,0 +1,45 @@
+# VKS Terminal toolbox
+
+The container images that [VKS Terminal](https://github.com/b-team-hq/vks-terminal-vcfa)'s toolbox
+pods run, and the programs in them that the VKS Terminal page talks to.
+[VKS Terminal for vCenter](https://github.com/b-team-hq/vks-terminal-vcenter) runs the same images.
+
+A toolbox image holds kubectl, helm, k9s and the CLIs for VKS's add-ons on a chiselled Ubuntu 24.04,
+one image per Kubernetes minor version. [docs/toolbox.md](docs/toolbox.md) says what is in an image,
+and why.
+
+## The parts
+
+Each folder is one part, with a `README.md` and a `Makefile` that builds and tests it.
+
+| Part | What it is | Build | Test |
+| --- | --- | --- | --- |
+| [auth/](auth/README.md) | vks-terminal-auth, which gives kubectl the user's identity, with `vks-terminal-shell` and `vks-terminal-files` | `make` | `make check` |
+| [image/](image/README.md) | The toolbox images, with `toolbox` (the pod's command) and `vks-terminal-kubeconfig` | `make` | `make test` |
+
+CI builds and tests the parts a pull request changes; merge once **CI result** is green.
+
+## Versions
+
+The toolbox has one version, in [VERSION](VERSION). An image's tag carries it after the Kubernetes
+minor version, such as `vks-terminal:1.36-0.14.0`, and every program in the image reports it.
+
+## Releases
+
+The images are published at `ghcr.io/b-team-hq/vks-terminal/vks-terminal`, and vks-terminal-auth at
+`ghcr.io/b-team-hq/vks-terminal/vks-terminal-auth`. Up to 0.13.1 they are the work of
+[VKS Terminal's releases](https://github.com/b-team-hq/vks-terminal-vcfa/releases), which built them
+from these folders when they were part of that repository. This repository does not release yet.
+
+## Where this came from
+
+`auth/`, `image/` and `docs/toolbox.md` were part of
+[vks-terminal-vcfa](https://github.com/b-team-hq/vks-terminal-vcfa) up to its version 0.13.1, and
+came here with their history. In a commit from before this repository began, a pull request number
+such as #57 is one of vks-terminal-vcfa's.
+
+## Licence
+
+Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). The licences of what an image holds are
+in the image, next to each program
+([THIRD-PARTY](image/overlay/usr/share/doc/vks-terminal/THIRD-PARTY) says where).

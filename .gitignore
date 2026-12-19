@@ -1,0 +1,3 @@
+# Build output: each part's build writes its own dist/.
+/auth/dist/
+__pycache__/
