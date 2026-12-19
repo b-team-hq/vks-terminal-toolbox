@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# run IMAGE: tests a VKS Terminal runtime image (make test runs it). The image is FROM scratch, with
+# no shell to test it from inside, so this looks at it from outside:
+#   - it holds the files listed in files, and no other;
+#   - every program runs with nothing else in the image, and reports the image's version;
+#   - toolbox start, as the image's first process, first prints the toolbox contract that the
+#     image's label names (../../docs/contract.md), and then, with no CAs and no volumes to work
+#     with, says that it failed.
+# Whether an image with the runtime in it works as a toolbox is the toolbox images' test
+# (../../image/tests/run).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+image=${1:?usage: run IMAGE}
+failed=0
+fail() { echo "-- $image: $*"; failed=1; }
+
+container=''
+stop() { [ -z "$container" ] || podman rm -f -t 0 "$container" >/dev/null; container=''; }
+trap stop EXIT
+
+echo "== $image"
+version=$(podman image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
+label=$(podman image inspect --format '{{index .Config.Labels "vks-terminal.contract"}}' "$image")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "its label org.opencontainers.image.version is \"$version\""
+[[ $label =~ ^[1-9][0-9]*$ ]] || fail "its label vks-terminal.contract is \"$label\""
+
+# Its files and links, without the folders, and without what the container engine adds to every
+# container's root.
+container=$(podman create "$image" /usr/local/bin/toolbox)
+files=$(podman export "$container" | tar -t | grep -v '/$' | sed 's|^\./||' |
+  grep -vxE '\.dockerenv|dev(/.*)?|proc|sys|etc/(hosts|hostname|resolv\.conf|mtab)|run/\.containerenv' | LC_ALL=C sort)
+stop
+if [ "$files" != "$(LC_ALL=C sort "$here/files")" ]; then
+  fail "its files are not the ones in tests/files:"
+  diff <(LC_ALL=C sort "$here/files") <(echo "$files") || true
+fi
+
+# says WANT COMMAND...: the command, run in the image by itself, as a pod's user, first prints WANT.
+says() {
+  local want=$1 got
+  got=$(podman run --rm --network none --read-only --user 1000:1000 --cap-drop all "$image" "${@:2}" 2>&1) || true
+  got=${got%%$'\n'*}
+  [ "$got" = "$want" ] || fail "${*:2} first says \"$got\", not \"$want\""
+}
+says "vks-terminal-auth $version" /usr/local/bin/vks-terminal-auth version
+says "vks-terminal-shell $version" /usr/local/bin/vks-terminal-shell --version
+says "vks-terminal-files $version" /usr/local/bin/vks-terminal-files --version
+says "vks-terminal-kubeconfig $version" /usr/local/bin/vks-terminal-kubeconfig version
+says "vksTerminal: $version" /usr/local/bin/toolbox info
+says "vksTerminal: $version" /usr/local/bin/toolbox-info
+
+# toolbox start as the first process: the contract first on its standard output, then that it
+# cannot start here.
+container=$(podman run -d --network none --read-only --read-only-tmpfs=false --user 1000:1000 --cap-drop all \
+  "$image" /usr/local/bin/toolbox start)
+line=$(grep -m1 -E '^vks-terminal: (ready|install failed)$' < <(podman logs -f "$container" 2>&1)) || line="(it ended without one)"
+first=$(podman logs "$container" 2>/dev/null | sed -n 1p)
+stop
+[ "$first" = "vks-terminal: contract $label" ] || fail "toolbox start first says \"$first\", and the label vks-terminal.contract is \"$label\""
+[ "$line" = "vks-terminal: install failed" ] || fail "toolbox start in the runtime alone: $line, not install failed"
+
+exit "$failed"
