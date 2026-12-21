@@ -17,3 +17,7 @@ file:
     exists: true
     contents:
       - " usr/bin/ssh"
+  /var/lib/dpkg/status.d/curl.md5sums:
+    exists: true
+    contents:
+      - " usr/bin/curl"
