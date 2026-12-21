@@ -1,6 +1,15 @@
-# git and ssh, for getting work into and out of a toolbox (docs/toolbox.md). The pod in these tests
-# has no network, so git works with repositories in /tmp.
+# git, ssh and curl, for getting work into and out of a toolbox (docs/toolbox.md). The pod in these
+# tests has no network, so git works with repositories in /tmp and curl with files.
 command:
+  curl speaks HTTPS through OpenSSL, trusts the toolbox's CAs, and fetches:
+    exec: >-
+      bash -c 'set -e; curl --version | grep -E "^Protocols:.* https( |$)"; curl --version | grep -o OpenSSL;
+      curl -s --libcurl - file:///dev/null | grep -qF "CURLOPT_CAINFO, \"$SSL_CERT_FILE\"";
+      d=$(mktemp -d); echo fetched > "$d/file"; curl -sS "file://$d/file"; rm -rf "$d"'
+    exit-status: 0
+    stdout:
+      - OpenSSL
+      - fetched
   git's credential cache keeps secrets in memory, and git trusts the toolbox's CAs:
     exec: >-
       [ "$(git config --system credential.helper)" = "cache --timeout=900" ] &&

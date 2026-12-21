@@ -11,7 +11,7 @@ What a toolbox image holds, and why. To build or change the images, see
 | argocd, imgpkg, kctrl | Latest release; [in place of the vcf CLI](#in-place-of-the-vcf-cli) |
 | cilium, cmctl, hubble, istioctl, velero | The CLIs for VKS's add-ons, for the newest version the VKS catalog offers |
 | helm, k9s, kubectx, kubens, yq | Latest release |
-| bash, coreutils, dtach, findutils, gawk, git, grep, jq, less, procps, sed, ssh, tar, vim-tiny, … | Ubuntu 24.04's, with every rebuild |
+| bash, coreutils, curl, dtach, findutils, gawk, git, grep, jq, less, procps, sed, ssh, tar, vim-tiny, … | Ubuntu 24.04's, with every rebuild |
 
 Each CLI comes with its bash completion, where it can write one; kubectx and kubens cannot, so the
 image carries their project's. [`toolbox info`](#toolbox-info)
@@ -68,6 +68,7 @@ clis:
     velero: 1.18.5
   tools:
     argocd: 3.6.6
+    curl: 8.5.0
     git: 2.43.0
     helm: 4.3.3
     imgpkg: 0.49.2
@@ -93,7 +94,7 @@ clis:
 | `kubectl.contexts` | Each of kubectl's contexts: its `name`, its API `server`, and what it `reaches`: `cluster` (the VKS cluster), `vSphereNamespace` (its vSphere Namespace, through VCF Automation) or `other`. Where `cluster` is `null`, every context is `other` |
 | `clis.kubernetes` | The CLIs that follow the cluster's Kubernetes version, each with its version |
 | `clis.addOns` | The CLIs for VKS's add-ons |
-| `clis.tools` | Every other tool, vks-terminal-auth, git, jq, ssh and vi included |
+| `clis.tools` | Every other tool, vks-terminal-auth, curl, git, jq, ssh and vi included |
 
 Every value is a string, or `null` where toolbox info cannot tell; versions have no leading `v`.
 YAML quotes a version such as `"1.36"`, so that it stays a string. In a VKS Terminal pod, two
@@ -182,6 +183,9 @@ ssh-add -   # paste the private key, then Ctrl-D: it stays in the agent's memory
 or `ssh-keygen` a key in the toolbox and register its public half as a deploy key, then delete it
 with the toolbox. `~/.ssh/known_hosts` starts empty in every new toolbox.
 
+**curl.** For a single file over HTTPS, such as a manifest or a release asset:
+`curl -fLO https://example.com/file.yaml`. curl trusts the same CAs as git and the CLIs.
+
 **Not in the image.** `git submodule` and git's other shell-script commands, `git send-email`, and
 git's GUIs; and no Git LFS. To move files without Git, `kubectl cp` from a machine that can reach
 the vSphere Namespace, or `imgpkg push -f <folder>` to an OCI registry the cluster can reach.
@@ -242,10 +246,11 @@ vks-terminal-auth image it publishes, and the toolbox images with the runtime it
 
 The image is `FROM scratch`, with a root filesystem cut from Ubuntu packages by Canonical's
 [Chisel](https://github.com/canonical/chisel): only the files of the slices the `Containerfile`
-lists. That is 87 packages, with no apt, no dpkg and no package manager of any kind. git and ssh
+lists. That is 89 packages, with no apt, no dpkg and no package manager of any kind. git and ssh
 bring 35 of them: git's HTTPS support is libcurl (with GnuTLS, Kerberos, LDAP and SASL), and ssh
-adds OpenSSH's client and libfido2. There is no curl command: vks-terminal-auth makes the HTTP
-requests the toolbox needs. VKS Terminal defines two slices itself (`image/os/slices/`), for bash-completion and
+adds OpenSSH's client and libfido2. curl brings two more, curl and the OpenSSL flavour of libcurl;
+every other library it needs is already there for git and ssh. curl trusts the toolbox's CAs, as
+every Go CLI does, through `SSL_CERT_FILE`. VKS Terminal defines two slices itself (`image/os/slices/`), for bash-completion and
 dtach, which Canonical's [chisel-releases](https://github.com/canonical/chisel-releases) do not
 define.
 
